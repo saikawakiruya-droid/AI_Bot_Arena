@@ -65,12 +65,51 @@ class MockEngineTests(unittest.TestCase):
         self.assertTrue(any(e["event"] == "invalid_action" and e["reason"] == "insufficient_money" for e in r.events))
 
     def test_unit_limit(self):
-        sc = Scenario("rich", seed=1, max_ticks=300, start_money=3000)
+        # 基地HPを十分大きくし、上限到達より前に試合が終わらないようにする
+        sc = Scenario("rich", seed=1, max_ticks=300, start_money=3000, base_hp=1_000_000)
         r = run_match([AgentMock(FixedPolicy({"action": "spawn", "unit": "swordsman"})),
                        AgentMock(FixedPolicy({"action": "wait"}))], sc)
         self.assertTrue(any(e["reason"] == "unit_limit" for e in r.events if e["event"] == "invalid_action"))
         self.assertEqual(sum(1 for e in r.events if e["event"] == "spawn" and e["player"] == 0), 30)
+        mine = [a for a in r.actions if a["player"] == 0]
+        self.assertTrue(all(a["valid"] for a in mine[:30]))
+        self.assertTrue(mine[30:])
+        self.assertTrue(all(not a["valid"] and a["reason"] == "unit_limit" for a in mine[30:]))
 
+
+# 修正前のエンジンで ThresholdPolicy 同士を戦わせたときの集計(資金上限の修正で変わらないこと)
+EXPECTED_SUMMARIES = {
+    "basic": {"schema_version": "0.1", "game": "battlecats", "winner": None, "ticks": 185, "seed": 1,
+              "base_hp": [0, 0], "money": [20, 20], "action_count": 74, "invalid_actions": 0,
+              "invalid_action_rate": 0.0, "damage_dealt": [1000, 1000]},
+    "short": {"schema_version": "0.1", "game": "battlecats", "winner": None, "ticks": 20, "seed": 2,
+              "base_hp": [1000, 1000], "money": [40, 40], "action_count": 8, "invalid_actions": 0,
+              "invalid_action_rate": 0.0, "damage_dealt": [0, 0]},
+    "decisive": {"schema_version": "0.1", "game": "battlecats", "winner": None, "ticks": 90, "seed": 3,
+                 "base_hp": [0, 0], "money": [30, 30], "action_count": 36, "invalid_actions": 0,
+                 "invalid_action_rate": 0.0, "damage_dealt": [120, 120]},
+}
+
+
+class MoneyCapTests(unittest.TestCase):
+    def test_existing_scenarios_summary_unchanged(self):
+        self.assertEqual(set(EXPECTED_SUMMARIES), set(SCENARIOS))
+        for name, expected in EXPECTED_SUMMARIES.items():
+            self.assertEqual(run_match(bots(), name).summary, expected, name)
+
+    def test_income_never_reduces_money_above_cap(self):
+        seen = []
+
+        class Spy:
+            def decide(self, obs):
+                seen.append((obs["tick"], obs["money"]))
+                return {"action": "wait"}
+        sc = Scenario("rich", seed=1, max_ticks=30, start_money=3000)
+        r = run_match([Spy(), Spy()], sc)
+        self.assertTrue(seen)
+        for tick, money in seen:
+            self.assertGreaterEqual(money, 3000, tick)
+        self.assertEqual(r.summary["money"], [3000, 3000])
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,8 @@ STATS = {"swordsman": (50, 90, 2, 10), "shield": (100, 220, 1, 6), "archer": (15
 UNIT_LIMIT = 30
 INCOME_CAP = 30
 BASE_ATTACK_EVERY = 5
+MONEY_CAP = 1000    # 収入の加算で到達できる資金の上限(上限以上の資金は収入で変えない)
+INCOME_EVERY = 5    # 収入を加算する間隔(tick)
 
 
 @dataclass
@@ -118,9 +120,10 @@ class MockArena:
 
     def step(self):
         self.tick += 1
-        if self.tick % 5 == 0:
+        if self.tick % INCOME_EVERY == 0:
             for p in (0, 1):
-                self.money[p] = min(1000, self.money[p] + self.income[p])
+                if self.money[p] < MONEY_CAP:
+                    self.money[p] = min(MONEY_CAP, self.money[p] + self.income[p])
         for u in self.units:
             sp, dmg = STATS[u["type"]][2], STATS[u["type"]][3]
             at_base = u["position"] >= 99 if u["owner"] == 0 else u["position"] <= 1
