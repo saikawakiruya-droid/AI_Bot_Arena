@@ -111,5 +111,58 @@ class ExampleTests(unittest.TestCase):
                     self.assertIn(command, f.read())
 
 
+class ReadmeTests(unittest.TestCase):
+    """操作ガイド(play-console/README.md)が実例の再生成コマンド・カタログのコスト・無効理由を正しく載せる。1.4, 11.1"""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(helpers.CONSOLE_DIR / "README.md", encoding="utf-8") as f:
+            cls.text = f.read()
+
+    def _row(self, command):
+        """README の表で、コマンド `command` を書いた行。"""
+        rows = [line for line in self.text.splitlines() if line.startswith("|") and f"`{command}`" in line]
+        self.assertTrue(rows, f"README の表に `{command}` の行がありません")
+        return rows[0]
+
+    def test_readme_has_the_example_regeneration_commands(self):
+        for command in EXAMPLE_COMMANDS.values():
+            self.assertIn(command, self.text)
+
+    def test_readme_costs_match_the_catalog(self):
+        from play_console.games import get_game
+        bc = get_game("battlecats").catalog_fn("basic")
+        for unit, row in bc["units"].items():
+            self.assertIn(f"{row['cost']}円", self._row(f"spawn {unit}"))
+        up = bc["upgrade_income"]
+        self.assertIn(f"{up['cost']}円", self._row("upgrade"))
+        self.assertIn(f"+{up['step']}", self._row("upgrade"))
+        self.assertIn(f"上限 {up['cap']}", self._row("upgrade"))
+        cl = get_game("clash").catalog_fn("basic")
+        for b, row in cl["buildings"].items():
+            self.assertIn(f"{row['cost']}円", self._row(f"build {b} <x> <y>"))
+        for u, row in cl["units"].items():
+            self.assertIn(f"{row['train_cost']}円", self._row(f"train {u}"))
+            self.assertIn("訓練済み", self._row(f"deploy {u} <x> <y>"))
+        self.assertIn(f"{cl['upgrade']['cost_per_level']}円×現在のレベル", self._row("upgrade <建物ID>"))
+        self.assertIn(f"最大レベル {cl['upgrade']['max_level']}", self._row("upgrade <建物ID>"))
+
+    def test_readme_explains_every_invalid_reason_in_japanese(self):
+        from arena_interface.validate import INVALID_REASONS
+        from play_console.messages import REASON_TEXT
+        for reason in INVALID_REASONS:
+            with self.subTest(reason=reason):
+                self.assertIn(f"`{reason}`", self.text)
+                self.assertIn(REASON_TEXT[reason], self.text)
+
+    def test_readme_covers_start_modes_screen_and_powershell(self):
+        for phrase in ("python play-console/play.py battlecats", "python -m play_console",
+                       "--script", "--autopilot", "--transcript", "--replay",
+                       "[前回からの出来事]", "[盤面]", "[状態]", "[操作]", "[試合結果]", "凡例",
+                       "chcp 65001", "$OutputEncoding", "Get-Content"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

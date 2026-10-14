@@ -166,7 +166,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_examples.py"` が両ゲームについて成功する
   - _Requirements: 11.2, 11.3, 11.4_
 
-- [ ] 5.4 操作ガイド(`play-console/README.md`)を書く
+- [x] 5.4 操作ガイド(`play-console/README.md`)を書く
   - 役割・依存・テスト置き場、起動方法(起動スクリプトと `python -m`)、オプションと既定値、対話モードと疑似プレイモードの使い方、各ゲームの操作一覧(番号・コマンド・引数・コスト)、無効になる条件(全無効理由の日本語説明)、画面の見方(盤面の記号・凡例)、PowerShell での文字コード設定とプレイ記録の保存方法、実例の再生成コマンドを日本語で書く
   - 完了条件: README の実例再生成コマンドが 5.2・5.3 のテストの条件と一致し、README のコストの値がカタログと一致する(目視で確認し、`python -m unittest discover -s tests/play-console -p "test_examples.py"` が成功したまま)
   - _Requirements: 1.4, 11.1_
