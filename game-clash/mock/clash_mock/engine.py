@@ -1,0 +1,274 @@
+"""2次元グリッドの簡易ダミーエンジン(契約の2次元拡張を早期に検証するためのもの)。
+
+モックの簡略化(本物のエンジンとの差):
+- 経路探索なし。ユニットは最寄りの敵建物へ「x方向→y方向」に直進する(壁・障害物は無視)
+- 戦闘は建物とユニットの間のみ。ユニット同士は戦わない
+- 勝敗: 敵のタウンホール破壊で勝ち。時間切れは敵建物の破壊率で判定
+- 乱数は未使用(完全に決定論的)
+"""
+from dataclasses import dataclass, field
+
+from arena_interface import SCHEMA_VERSION
+from arena_interface.replay import build_replay
+from arena_interface.validate import validate_action
+
+#                  hp, cost
+BUILD = {"tower": (150, 100), "mine": (100, 80), "wall": (60, 20)}
+TOWN_HP = 300
+#              hp, dmg, range, train_cost
+UNIT = {"soldier": (40, 4, 1, 30), "archer": (25, 3, 3, 60)}
+TOWER_DMG, TOWER_RANGE, TOWER_EVERY = 8, 3, 2
+MAX_LEVEL = 3
+
+
+@dataclass
+class Scenario:
+    name: str
+    seed: int = 1
+    width: int = 20
+    height: int = 12
+    max_ticks: int = 300
+    interval: int = 5
+    state_interval: int = 10
+    start_money: int = 200
+
+
+SCENARIOS = {
+    "basic": Scenario("basic", max_ticks=300),
+    "short": Scenario("short", seed=2, max_ticks=20),
+    "wide": Scenario("wide", seed=3, width=30, height=16, max_ticks=300),
+}
+
+
+@dataclass
+class MatchResult:
+    scenario: Scenario
+    events: list
+    states: list
+    summary: dict
+    actions: list = field(default_factory=list)
+
+    def replay(self):
+        s = self.scenario
+        return build_replay("clash", s.seed, self.events, self.states, self.summary,
+                            {"scenario": s.name, "map": {"width": s.width, "height": s.height}})
+
+
+class ClashArena:
+    def __init__(self, sc):
+        self.sc, self.tick = sc, 0
+        self.money, self.income = [sc.start_money] * 2, [5, 5]
+        self.trained = [0, 0]
+        self.next_id = 1
+        self.buildings, self.units = [], []
+        self.events, self.states, self.actions = [], [], []
+        self.damage_dealt = [0, 0]
+        self.total_hp = [0, 0]
+        for p, x in ((0, 1), (1, sc.width - 2)):
+            self._add_building(p, "town_hall", x, sc.height // 2, TOWN_HP)
+            self.total_hp[p] = TOWN_HP
+
+    def _add_building(self, owner, kind, x, y, hp):
+        b = {"id": self.next_id, "owner": owner, "type": kind, "x": x, "y": y, "hp": hp, "level": 1}
+        self.next_id += 1
+        self.buildings.append(b)
+        return b
+
+    def log(self, kind, **kw):
+        self.events.append({"tick": self.tick, "event": kind, **kw})
+
+    def _own_half(self, p, x):
+        return x < self.sc.width // 2 if p == 0 else x >= self.sc.width // 2
+
+    def observe(self, p):
+        pub = lambda b: {k: b[k] for k in ("id", "type", "x", "y", "hp", "level")}  # noqa: E731
+        up = lambda u: {k: u[k] for k in ("id", "type", "x", "y", "hp")}  # noqa: E731
+        th = lambda q: next((b["hp"] for b in self.buildings if b["owner"] == q and b["type"] == "town_hall"), 0)  # noqa: E731
+        return {"game": "clash", "tick": self.tick, "player": p, "money": self.money[p], "income": self.income[p],
+                "my_base_hp": th(p), "enemy_base_hp": th(1 - p),
+                "my_units": [up(u) for u in self.units if u["owner"] == p],
+                "enemy_units": [up(u) for u in self.units if u["owner"] != p],
+                "available_actions": ["build", "upgrade", "train", "deploy", "wait"],
+                "map": {"width": self.sc.width, "height": self.sc.height},
+                "my_buildings": [pub(b) for b in self.buildings if b["owner"] == p],
+                "enemy_buildings": [pub(b) for b in self.buildings if b["owner"] != p],
+                "trained": self.trained[p]}
+
+    def _occupied(self, x, y):
+        return any(b["x"] == x and b["y"] == y for b in self.buildings)
+
+    def act(self, p, action):
+        errs = validate_action(action, "clash")
+        reason = None
+        if errs:
+            name = action.get("action") if isinstance(action, dict) else None
+            reason = ("unknown_action" if name not in ("build", "upgrade", "train", "deploy", "wait")
+                      else "unknown_building" if name == "build" and action.get("building") not in BUILD
+                      else "unknown_unit" if name in ("train", "deploy") and action.get("unit") not in UNIT
+                      else "bad_params")
+            if not isinstance(action, dict):
+                action = {"action": "wait"}
+        else:
+            name = action["action"]
+            if name == "build":
+                x, y = action["x"], action["y"]
+                cost = BUILD[action["building"]][1]
+                if not (0 <= x < self.sc.width and 0 <= y < self.sc.height) or not self._own_half(p, x):
+                    reason = "out_of_bounds"
+                elif self._occupied(x, y):
+                    reason = "occupied"
+                elif self.money[p] < cost:
+                    reason = "insufficient_money"
+                else:
+                    self.money[p] -= cost
+                    b = self._add_building(p, action["building"], x, y, BUILD[action["building"]][0])
+                    self.total_hp[p] += b["hp"]
+                    if b["type"] == "mine":
+                        self.income[p] += 5
+                    self.log("build", player=p, building=b["type"], id=b["id"], x=x, y=y)
+            elif name == "upgrade":
+                b = next((b for b in self.buildings if b["id"] == action["building_id"] and b["owner"] == p), None)
+                if b is None:
+                    reason = "not_found"
+                elif b["level"] >= MAX_LEVEL:
+                    reason = "max_level"
+                elif self.money[p] < 50 * b["level"]:
+                    reason = "insufficient_money"
+                else:
+                    self.money[p] -= 50 * b["level"]
+                    b["level"] += 1
+                    b["hp"] += 20
+                    self.total_hp[p] += 20
+                    self.log("upgrade", player=p, id=b["id"], level=b["level"])
+            elif name == "train":
+                if self.money[p] < UNIT[action["unit"]][3]:
+                    reason = "insufficient_money"
+                else:
+                    self.money[p] -= UNIT[action["unit"]][3]
+                    self.trained[p] += 1
+                    self.log("train", player=p, unit=action["unit"])
+            elif name == "deploy":
+                x, y = action["x"], action["y"]
+                if self.trained[p] <= 0:
+                    reason = "no_trained_unit"
+                elif not (0 <= x < self.sc.width and 0 <= y < self.sc.height):
+                    reason = "out_of_bounds"
+                else:
+                    self.trained[p] -= 1
+                    u = {"id": self.next_id, "owner": p, "type": action["unit"], "x": x, "y": y,
+                         "hp": UNIT[action["unit"]][0]}
+                    self.next_id += 1
+                    self.units.append(u)
+                    self.log("deploy", player=p, unit=u["type"], id=u["id"], x=x, y=y)
+        self.actions.append({"tick": self.tick, "player": p, "action": action, "valid": reason is None,
+                             "reason": reason or "ok"})
+        if reason:
+            self.log("invalid_action", player=p, reason=reason)
+
+    def _hit_building(self, attacker_owner, b, dmg):
+        real = min(dmg, b["hp"])
+        b["hp"] -= real
+        self.damage_dealt[attacker_owner] += real
+        self.log("hit", player=attacker_owner, target_player=b["owner"], damage=real, target_id=b["id"])
+        if b["hp"] <= 0:
+            self.log("destroyed", player=attacker_owner, building=b["type"], id=b["id"])
+
+    def step(self):
+        self.tick += 1
+        if self.tick % 5 == 0:
+            for p in (0, 1):
+                self.money[p] = min(1000, self.money[p] + self.income[p])
+        # ユニットの行動
+        for u in self.units:
+            targets = [b for b in self.buildings if b["owner"] != u["owner"] and b["hp"] > 0]
+            if not targets:
+                continue
+            t = min(targets, key=lambda b: (abs(b["x"] - u["x"]) + abs(b["y"] - u["y"]), b["id"]))
+            dist = abs(t["x"] - u["x"]) + abs(t["y"] - u["y"])
+            if dist <= UNIT[u["type"]][2]:
+                self._hit_building(u["owner"], t, UNIT[u["type"]][1])
+            elif t["x"] != u["x"]:
+                u["x"] += 1 if t["x"] > u["x"] else -1
+            else:
+                u["y"] += 1 if t["y"] > u["y"] else -1
+        # 塔の攻撃
+        if self.tick % TOWER_EVERY == 0:
+            for b in self.buildings:
+                if b["type"] != "tower" or b["hp"] <= 0:
+                    continue
+                foes = [u for u in self.units if u["owner"] != b["owner"] and u["hp"] > 0
+                        and abs(u["x"] - b["x"]) + abs(u["y"] - b["y"]) <= TOWER_RANGE]
+                if foes:
+                    u = min(foes, key=lambda u: (abs(u["x"] - b["x"]) + abs(u["y"] - b["y"]), u["id"]))
+                    dmg = TOWER_DMG + 2 * (b["level"] - 1)
+                    real = min(dmg, u["hp"])
+                    u["hp"] -= real
+                    self.damage_dealt[b["owner"]] += real
+                    self.log("hit", player=b["owner"], target_player=u["owner"], damage=real, target_id=u["id"])
+        for u in [u for u in self.units if u["hp"] <= 0]:
+            self.log("death", player=u["owner"], unit=u["type"])
+        self.units = [u for u in self.units if u["hp"] > 0]
+        self.buildings = [b for b in self.buildings if b["hp"] > 0 or b["type"] == "town_hall"]
+
+    def _town_hp(self, p):
+        return next((b["hp"] for b in self.buildings if b["owner"] == p and b["type"] == "town_hall"), 0)
+
+    def destruction_pct(self):
+        out = []
+        for p in (0, 1):
+            alive = sum(b["hp"] for b in self.buildings if b["owner"] == p)
+            out.append(int(round(100 * (1 - alive / self.total_hp[p]))) if self.total_hp[p] else 0)
+        return out
+
+    def snapshot(self):
+        self.states.append({
+            "tick": self.tick, "money": list(self.money),
+            "base_hp": [self._town_hp(0), self._town_hp(1)],
+            "units": [{k: u[k] for k in ("id", "owner", "type", "x", "y", "hp")} for u in self.units],
+            "buildings": [{k: b[k] for k in ("id", "owner", "type", "x", "y", "hp", "level")}
+                          for b in self.buildings]})
+
+    def finished(self):
+        return self.tick >= self.sc.max_ticks or min(self._town_hp(0), self._town_hp(1)) <= 0
+
+    def summary(self):
+        d = self.destruction_pct()
+        t = [self._town_hp(0), self._town_hp(1)]
+        if t[0] <= 0 < t[1]:
+            w = 1
+        elif t[1] <= 0 < t[0]:
+            w = 0
+        elif d[0] == d[1]:
+            w = None
+        else:
+            w = 0 if d[1] > d[0] else 1  # 相手の破壊率が高い方が勝ち
+        n = len(self.actions)
+        bad = sum(not a["valid"] for a in self.actions)
+        return {"schema_version": SCHEMA_VERSION, "game": "clash", "winner": w, "ticks": self.tick,
+                "seed": self.sc.seed, "destruction_pct": d, "money": list(self.money),
+                "action_count": n, "invalid_actions": bad, "invalid_action_rate": round(bad / n, 4) if n else 0.0,
+                "damage_dealt": list(self.damage_dealt)}
+
+
+def run_match(bots, scenario="basic"):
+    sc = SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+    a = ClashArena(sc)
+    a.snapshot()
+    while not a.finished():
+        if a.tick % sc.interval == 0:
+            obs = [a.observe(p) for p in (0, 1)]
+            for p in (0, 1):
+                try:
+                    action = bots[p].decide(obs[p])
+                except Exception as e:
+                    a.log("bot_error", player=p, error=f"{type(e).__name__}: {str(e)[:200]}")
+                    action = {"action": "wait"}
+                a.act(p, action)
+        a.step()
+        if a.tick % sc.state_interval == 0:
+            a.snapshot()
+    if a.states[-1]["tick"] != a.tick:
+        a.snapshot()
+    summ = a.summary()
+    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], destruction_pct=summ["destruction_pct"])
+    return MatchResult(sc, a.events, a.states, summ, a.actions)

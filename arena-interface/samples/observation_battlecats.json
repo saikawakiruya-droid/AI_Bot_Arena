@@ -1,0 +1,30 @@
+{
+  "game": "battlecats",
+  "tick": 3,
+  "player": 0,
+  "money": 100,
+  "income": 10,
+  "my_base_hp": 1000,
+  "enemy_base_hp": 1000,
+  "my_units": [
+    {
+      "id": 1,
+      "type": "swordsman",
+      "position": 11,
+      "hp": 90
+    }
+  ],
+  "enemy_units": [
+    {
+      "id": 2,
+      "type": "archer",
+      "position": 87,
+      "hp": 65
+    }
+  ],
+  "available_actions": [
+    "spawn",
+    "upgrade_income",
+    "wait"
+  ]
+}

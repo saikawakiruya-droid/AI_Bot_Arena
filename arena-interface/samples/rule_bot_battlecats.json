@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1",
+  "game": "battlecats",
+  "name": "v0.1 rules_ja.txt の構造化版",
+  "rules": [
+    {"source": "敵が2体以上かつ資金が150以上なら弓兵を召喚",
+     "when": {"all": [{"var": "enemy_count", "op": ">=", "value": 2}, {"var": "money", "op": ">=", "value": 150}]},
+     "do": {"action": "spawn", "unit": "archer"}},
+    {"source": "資金が200以上なら資金強化",
+     "when": {"all": [{"var": "money", "op": ">=", "value": 200}]},
+     "do": {"action": "upgrade_income"}},
+    {"source": "資金が100以上なら盾兵を召喚",
+     "when": {"all": [{"var": "money", "op": ">=", "value": 100}]},
+     "do": {"action": "spawn", "unit": "shield"}},
+    {"source": "資金が50以上なら剣士を召喚",
+     "when": {"all": [{"var": "money", "op": ">=", "value": 50}]},
+     "do": {"action": "spawn", "unit": "swordsman"}},
+    {"source": "常に待機",
+     "when": "always",
+     "do": {"action": "wait"}}
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "game": "clash",
+  "tick": 0,
+  "player": 0,
+  "money": 100,
+  "income": 5,
+  "my_base_hp": 300,
+  "enemy_base_hp": 300,
+  "my_units": [],
+  "enemy_units": [],
+  "available_actions": [
+    "build",
+    "upgrade",
+    "train",
+    "deploy",
+    "wait"
+  ],
+  "map": {
+    "width": 20,
+    "height": 12
+  },
+  "my_buildings": [
+    {
+      "id": 1,
+      "type": "town_hall",
+      "x": 1,
+      "y": 6,
+      "hp": 300,
+      "level": 1
+    },
+    {
+      "id": 3,
+      "type": "tower",
+      "x": 3,
+      "y": 6,
+      "hp": 150,
+      "level": 1
+    }
+  ],
+  "enemy_buildings": [
+    {
+      "id": 2,
+      "type": "town_hall",
+      "x": 18,
+      "y": 6,
+      "hp": 300,
+      "level": 1
+    }
+  ],
+  "trained": 0
+}

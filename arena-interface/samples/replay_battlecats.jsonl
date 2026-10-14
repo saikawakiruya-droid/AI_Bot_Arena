@@ -1,0 +1,47 @@
+{"type": "header", "schema_version": "0.1", "game": "battlecats", "seed": 3, "scenario": "decisive"}
+{"type": "state", "tick": 0, "money": [150, 150], "base_hp": [120, 120], "units": []}
+{"type": "event", "tick": 0, "event": "spawn", "player": 0, "unit": "shield", "id": 1}
+{"type": "event", "tick": 0, "event": "spawn", "player": 1, "unit": "shield", "id": 2}
+{"type": "event", "tick": 5, "event": "spawn", "player": 0, "unit": "swordsman", "id": 3}
+{"type": "event", "tick": 5, "event": "spawn", "player": 1, "unit": "swordsman", "id": 4}
+{"type": "state", "tick": 10, "money": [20, 20], "base_hp": [120, 120], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 15, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 83, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 17, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 85, "hp": 90}]}
+{"type": "state", "tick": 20, "money": [40, 40], "base_hp": [120, 120], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 25, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 73, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 37, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 65, "hp": 90}]}
+{"type": "event", "tick": 25, "event": "spawn", "player": 0, "unit": "swordsman", "id": 5}
+{"type": "event", "tick": 25, "event": "spawn", "player": 1, "unit": "swordsman", "id": 6}
+{"type": "state", "tick": 30, "money": [10, 10], "base_hp": [120, 120], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 35, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 63, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 57, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 45, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 16, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 83, "hp": 90}]}
+{"type": "state", "tick": 40, "money": [30, 30], "base_hp": [120, 120], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 45, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 53, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 77, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 25, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 36, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 63, "hp": 90}]}
+{"type": "state", "tick": 50, "money": [50, 50], "base_hp": [120, 120], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 55, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 43, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 97, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 5, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 56, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 43, "hp": 90}]}
+{"type": "event", "tick": 50, "event": "spawn", "player": 0, "unit": "swordsman", "id": 7}
+{"type": "event", "tick": 50, "event": "spawn", "player": 1, "unit": "swordsman", "id": 8}
+{"type": "event", "tick": 55, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 110}
+{"type": "event", "tick": 55, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 110}
+{"type": "state", "tick": 60, "money": [20, 20], "base_hp": [100, 100], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 65, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 33, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 99, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 1, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 76, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 23, "hp": 90}, {"id": 7, "owner": 0, "type": "swordsman", "position": 26, "hp": 90}, {"id": 8, "owner": 1, "type": "swordsman", "position": 73, "hp": 90}]}
+{"type": "event", "tick": 60, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 100}
+{"type": "event", "tick": 60, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 100}
+{"type": "event", "tick": 65, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 90}
+{"type": "event", "tick": 65, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 90}
+{"type": "state", "tick": 70, "money": [40, 40], "base_hp": [80, 80], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 75, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 23, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 99, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 1, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 96, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 3, "hp": 90}, {"id": 7, "owner": 0, "type": "swordsman", "position": 46, "hp": 90}, {"id": 8, "owner": 1, "type": "swordsman", "position": 53, "hp": 90}]}
+{"type": "event", "tick": 70, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 80}
+{"type": "event", "tick": 70, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 80}
+{"type": "event", "tick": 75, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 70}
+{"type": "event", "tick": 75, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 70}
+{"type": "event", "tick": 75, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 60}
+{"type": "event", "tick": 75, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 60}
+{"type": "event", "tick": 75, "event": "spawn", "player": 0, "unit": "swordsman", "id": 9}
+{"type": "event", "tick": 75, "event": "spawn", "player": 1, "unit": "swordsman", "id": 10}
+{"type": "state", "tick": 80, "money": [10, 10], "base_hp": [40, 40], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 85, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 13, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 99, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 1, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 99, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 1, "hp": 90}, {"id": 7, "owner": 0, "type": "swordsman", "position": 66, "hp": 90}, {"id": 8, "owner": 1, "type": "swordsman", "position": 33, "hp": 90}, {"id": 9, "owner": 0, "type": "swordsman", "position": 17, "hp": 90}, {"id": 10, "owner": 1, "type": "swordsman", "position": 85, "hp": 90}]}
+{"type": "event", "tick": 80, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 50}
+{"type": "event", "tick": 80, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 50}
+{"type": "event", "tick": 80, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 40}
+{"type": "event", "tick": 80, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 40}
+{"type": "event", "tick": 85, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 30}
+{"type": "event", "tick": 85, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 30}
+{"type": "event", "tick": 85, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 20}
+{"type": "event", "tick": 85, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 20}
+{"type": "state", "tick": 90, "money": [30, 30], "base_hp": [0, 0], "units": [{"id": 1, "owner": 0, "type": "shield", "position": 95, "hp": 220}, {"id": 2, "owner": 1, "type": "shield", "position": 3, "hp": 220}, {"id": 3, "owner": 0, "type": "swordsman", "position": 99, "hp": 90}, {"id": 4, "owner": 1, "type": "swordsman", "position": 1, "hp": 90}, {"id": 5, "owner": 0, "type": "swordsman", "position": 99, "hp": 90}, {"id": 6, "owner": 1, "type": "swordsman", "position": 1, "hp": 90}, {"id": 7, "owner": 0, "type": "swordsman", "position": 86, "hp": 90}, {"id": 8, "owner": 1, "type": "swordsman", "position": 13, "hp": 90}, {"id": 9, "owner": 0, "type": "swordsman", "position": 37, "hp": 90}, {"id": 10, "owner": 1, "type": "swordsman", "position": 65, "hp": 90}]}
+{"type": "event", "tick": 90, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 10}
+{"type": "event", "tick": 90, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 10}
+{"type": "event", "tick": 90, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 0}
+{"type": "event", "tick": 90, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 0}
+{"type": "event", "tick": 90, "event": "match_end", "winner": null, "ticks": 90, "base_hp": [0, 0]}
+{"type": "summary", "schema_version": "0.1", "game": "battlecats", "winner": null, "ticks": 90, "seed": 3, "base_hp": [0, 0], "money": [30, 30], "action_count": 36, "invalid_actions": 0, "invalid_action_rate": 0.0, "damage_dealt": [120, 120]}

@@ -1,0 +1,16 @@
+{"type": "header", "schema_version": "0.1", "game": "clash", "seed": 2, "scenario": "short", "map": {"width": 20, "height": 12}}
+{"type": "state", "tick": 0, "money": [200, 200], "base_hp": [300, 300], "units": [], "buildings": [{"id": 1, "owner": 0, "type": "town_hall", "x": 1, "y": 6, "hp": 300, "level": 1}, {"id": 2, "owner": 1, "type": "town_hall", "x": 18, "y": 6, "hp": 300, "level": 1}]}
+{"type": "event", "tick": 0, "event": "build", "player": 0, "building": "mine", "id": 3, "x": 2, "y": 1}
+{"type": "event", "tick": 0, "event": "build", "player": 1, "building": "mine", "id": 4, "x": 17, "y": 1}
+{"type": "event", "tick": 5, "event": "train", "player": 0, "unit": "soldier"}
+{"type": "event", "tick": 5, "event": "train", "player": 1, "unit": "soldier"}
+{"type": "state", "tick": 10, "money": [110, 110], "base_hp": [300, 300], "units": [], "buildings": [{"id": 1, "owner": 0, "type": "town_hall", "x": 1, "y": 6, "hp": 300, "level": 1}, {"id": 2, "owner": 1, "type": "town_hall", "x": 18, "y": 6, "hp": 300, "level": 1}, {"id": 3, "owner": 0, "type": "mine", "x": 2, "y": 1, "hp": 100, "level": 1}, {"id": 4, "owner": 1, "type": "mine", "x": 17, "y": 1, "hp": 100, "level": 1}]}
+{"type": "event", "tick": 10, "event": "deploy", "player": 0, "unit": "soldier", "id": 5, "x": 9, "y": 5}
+{"type": "event", "tick": 10, "event": "deploy", "player": 1, "unit": "soldier", "id": 6, "x": 10, "y": 5}
+{"type": "event", "tick": 15, "event": "train", "player": 0, "unit": "soldier"}
+{"type": "event", "tick": 15, "event": "train", "player": 1, "unit": "soldier"}
+{"type": "state", "tick": 20, "money": [100, 100], "base_hp": [296, 296], "units": [{"id": 5, "owner": 0, "type": "soldier", "x": 18, "y": 5, "hp": 40}, {"id": 6, "owner": 1, "type": "soldier", "x": 1, "y": 5, "hp": 40}], "buildings": [{"id": 1, "owner": 0, "type": "town_hall", "x": 1, "y": 6, "hp": 296, "level": 1}, {"id": 2, "owner": 1, "type": "town_hall", "x": 18, "y": 6, "hp": 296, "level": 1}, {"id": 3, "owner": 0, "type": "mine", "x": 2, "y": 1, "hp": 100, "level": 1}, {"id": 4, "owner": 1, "type": "mine", "x": 17, "y": 1, "hp": 100, "level": 1}]}
+{"type": "event", "tick": 20, "event": "hit", "player": 0, "target_player": 1, "damage": 4, "target_id": 2}
+{"type": "event", "tick": 20, "event": "hit", "player": 1, "target_player": 0, "damage": 4, "target_id": 1}
+{"type": "event", "tick": 20, "event": "match_end", "winner": null, "ticks": 20, "destruction_pct": [1, 1]}
+{"type": "summary", "schema_version": "0.1", "game": "clash", "winner": null, "ticks": 20, "seed": 2, "destruction_pct": [1, 1], "money": [100, 100], "action_count": 8, "invalid_actions": 0, "invalid_action_rate": 0.0, "damage_dealt": [4, 4]}

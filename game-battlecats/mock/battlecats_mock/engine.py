@@ -1,0 +1,176 @@
+"""簡易ルールのダミーエンジン。本物の戦闘計算は持たない。
+
+モックの簡略化(本物のエンジンとの差):
+- ユニット同士は戦わない。基地に到達したユニットだけが基地を攻撃する
+- ユニットの出現位置にだけ乱数(seed)を使う(seedで結果が変わることの確認用)
+- 状態ログは state_interval tick ごと(最初と最後を含む)に出す
+"""
+import random
+from dataclasses import dataclass, field
+
+from arena_interface import SCHEMA_VERSION
+from arena_interface.replay import build_replay
+from arena_interface.validate import validate_action
+
+#            cost, hp, speed, base_damage
+STATS = {"swordsman": (50, 90, 2, 10), "shield": (100, 220, 1, 6), "archer": (150, 65, 2, 12)}
+UNIT_LIMIT = 30
+INCOME_CAP = 30
+BASE_ATTACK_EVERY = 5
+
+
+@dataclass
+class Scenario:
+    name: str
+    seed: int = 1
+    max_ticks: int = 400
+    interval: int = 5
+    state_interval: int = 10
+    start_money: int = 150
+    base_hp: int = 1000
+
+
+SCENARIOS = {
+    "basic": Scenario("basic", seed=1, max_ticks=400),
+    "short": Scenario("short", seed=2, max_ticks=20),
+    "decisive": Scenario("decisive", seed=3, max_ticks=400, base_hp=120),
+}
+
+
+@dataclass
+class MatchResult:
+    scenario: Scenario
+    events: list
+    states: list
+    summary: dict
+    actions: list = field(default_factory=list)
+
+    def replay(self):
+        return build_replay("battlecats", self.scenario.seed, self.events, self.states, self.summary,
+                            {"scenario": self.scenario.name})
+
+
+class MockArena:
+    def __init__(self, scenario):
+        self.sc = scenario
+        self.rng = random.Random(scenario.seed)
+        self.tick = 0
+        self.money = [scenario.start_money] * 2
+        self.income = [10, 10]
+        self.base_hp = [scenario.base_hp] * 2
+        self.units = []  # dict: id, owner, type, position, hp
+        self.next_id = 1
+        self.events, self.states, self.actions = [], [], []
+        self.damage_dealt = [0, 0]
+
+    def log(self, kind, **kw):
+        self.events.append({"tick": self.tick, "event": kind, **kw})
+
+    def observe(self, player):
+        mine = [self._pub(u) for u in self.units if u["owner"] == player]
+        theirs = [self._pub(u) for u in self.units if u["owner"] != player]
+        return {"game": "battlecats", "tick": self.tick, "player": player, "money": self.money[player],
+                "income": self.income[player], "my_base_hp": self.base_hp[player],
+                "enemy_base_hp": self.base_hp[1 - player], "my_units": mine, "enemy_units": theirs,
+                "available_actions": ["spawn", "upgrade_income", "wait"]}
+
+    @staticmethod
+    def _pub(u):
+        return {"id": u["id"], "type": u["type"], "position": u["position"], "hp": u["hp"]}
+
+    def act(self, player, action):
+        errs = validate_action(action, "battlecats")
+        reason = None
+        if errs:
+            name = action.get("action") if isinstance(action, dict) else None
+            reason = ("unknown_action" if name not in ("spawn", "upgrade_income", "wait")
+                      else "unknown_unit" if name == "spawn" else "bad_params")
+            if not isinstance(action, dict):
+                action = {"action": "wait"}
+        elif action["action"] == "spawn":
+            cost = STATS[action["unit"]][0]
+            if self.money[player] < cost:
+                reason = "insufficient_money"
+            elif sum(u["owner"] == player for u in self.units) >= UNIT_LIMIT:
+                reason = "unit_limit"
+            else:
+                self.money[player] -= cost
+                start = 5 if player == 0 else 95
+                pos = start + (self.rng.randint(0, 2) if player == 0 else -self.rng.randint(0, 2))
+                uid = self.next_id
+                self.next_id += 1
+                self.units.append({"id": uid, "owner": player, "type": action["unit"], "position": pos,
+                                   "hp": STATS[action["unit"]][1]})
+                self.log("spawn", player=player, unit=action["unit"], id=uid)
+        elif action["action"] == "upgrade_income":
+            if self.money[player] < 200:
+                reason = "insufficient_money"
+            elif self.income[player] >= INCOME_CAP:
+                reason = "income_cap"
+            else:
+                self.money[player] -= 200
+                self.income[player] += 5
+                self.log("upgrade_income", player=player, income=self.income[player])
+        self.actions.append({"tick": self.tick, "player": player, "action": action, "valid": reason is None,
+                             "reason": reason or "ok"})
+        if reason:
+            self.log("invalid_action", player=player, reason=reason)
+
+    def step(self):
+        self.tick += 1
+        if self.tick % 5 == 0:
+            for p in (0, 1):
+                self.money[p] = min(1000, self.money[p] + self.income[p])
+        for u in self.units:
+            sp, dmg = STATS[u["type"]][2], STATS[u["type"]][3]
+            at_base = u["position"] >= 99 if u["owner"] == 0 else u["position"] <= 1
+            if not at_base:
+                step = sp if u["owner"] == 0 else -sp
+                u["position"] = max(1, min(99, u["position"] + step))
+            elif self.tick % BASE_ATTACK_EVERY == 0:
+                tgt = 1 - u["owner"]
+                real = min(dmg, self.base_hp[tgt])
+                self.base_hp[tgt] -= real
+                self.damage_dealt[u["owner"]] += real
+                self.log("base_hit", player=u["owner"], target_player=tgt, damage=real, hp=self.base_hp[tgt])
+
+    def snapshot(self):
+        self.states.append({"tick": self.tick, "money": list(self.money), "base_hp": list(self.base_hp),
+                            "units": [{"id": u["id"], "owner": u["owner"], "type": u["type"],
+                                       "position": u["position"], "hp": u["hp"]} for u in self.units]})
+
+    def finished(self):
+        return self.tick >= self.sc.max_ticks or min(self.base_hp) <= 0
+
+    def summary(self):
+        w = None if self.base_hp[0] == self.base_hp[1] else (0 if self.base_hp[0] > self.base_hp[1] else 1)
+        n = len(self.actions)
+        bad = sum(not a["valid"] for a in self.actions)
+        return {"schema_version": SCHEMA_VERSION, "game": "battlecats", "winner": w, "ticks": self.tick,
+                "seed": self.sc.seed, "base_hp": list(self.base_hp), "money": list(self.money),
+                "action_count": n, "invalid_actions": bad, "invalid_action_rate": round(bad / n, 4) if n else 0.0,
+                "damage_dealt": list(self.damage_dealt)}
+
+
+def run_match(bots, scenario="basic"):
+    sc = SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+    a = MockArena(sc)
+    a.snapshot()
+    while not a.finished():
+        if a.tick % sc.interval == 0:
+            obs = [a.observe(p) for p in (0, 1)]
+            for p in (0, 1):
+                try:
+                    action = bots[p].decide(obs[p])
+                except Exception as e:  # 本物のエンジンも落とさず待機に置換する想定
+                    a.log("bot_error", player=p, error=f"{type(e).__name__}: {str(e)[:200]}")
+                    action = {"action": "wait"}
+                a.act(p, action)
+        a.step()
+        if a.tick % sc.state_interval == 0:
+            a.snapshot()
+    if a.states[-1]["tick"] != a.tick:
+        a.snapshot()
+    summ = a.summary()
+    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"])
+    return MatchResult(sc, a.events, a.states, summ, a.actions)

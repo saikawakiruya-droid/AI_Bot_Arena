@@ -1,0 +1,264 @@
+"""契約(観測・行動・イベント・状態・サマリー・リプレイ・ルールボット)の検証。
+
+各 validate_* は、エラー文字列のリストを返す(空なら適合)。assert_valid で例外化できる。
+形式のみを見る。資金などのゲーム状態に依存する検証(有効/無効の判定)はエンジンの責務。
+"""
+from . import SCHEMA_VERSION
+
+GAMES = ("battlecats", "clash")
+UNITS = {
+    "battlecats": ("swordsman", "shield", "archer"),
+    "clash": ("soldier", "archer"),
+}
+BUILDINGS = ("town_hall", "tower", "mine", "wall")
+BUILDABLE = ("tower", "mine", "wall")
+ACTIONS = {
+    "battlecats": ("spawn", "upgrade_income", "wait"),
+    "clash": ("build", "upgrade", "train", "deploy", "wait"),
+}
+INVALID_REASONS = (
+    "unknown_action", "unknown_unit", "unknown_building", "bad_params",
+    "insufficient_money", "unit_limit", "income_cap", "out_of_bounds",
+    "occupied", "max_level", "no_trained_unit", "not_found",
+)
+EVENTS = {
+    "battlecats": {
+        "spawn": ("player", "unit", "id"),
+        "upgrade_income": ("player", "income"),
+        "hit": ("player", "target_player", "unit", "target", "damage"),
+        "base_hit": ("player", "target_player", "damage", "hp"),
+        "death": ("player", "unit"),
+    },
+    "clash": {
+        "build": ("player", "building", "id", "x", "y"),
+        "upgrade": ("player", "id", "level"),
+        "train": ("player", "unit"),
+        "deploy": ("player", "unit", "id", "x", "y"),
+        "hit": ("player", "target_player", "damage", "target_id"),
+        "destroyed": ("player", "building", "id"),
+        "death": ("player", "unit"),
+    },
+}
+COMMON_EVENTS = {
+    "invalid_action": ("player", "reason"),
+    "bot_error": ("player", "error"),
+    "match_end": ("winner", "ticks"),
+}
+RULE_VARS = ("money", "income", "tick", "my_base_hp", "enemy_base_hp", "my_unit_count", "enemy_count")
+RULE_OPS = (">=", ">", "<=", "<", "==", "!=")
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def assert_valid(errors):
+    if errors:
+        raise ValueError("; ".join(errors))
+
+
+def _need(d, keys, errs, where):
+    for k in keys:
+        if k not in d:
+            errs.append(f"{where}: missing '{k}'")
+
+
+def validate_observation(obs, game="battlecats"):
+    errs = []
+    if not isinstance(obs, dict):
+        return ["observation: not an object"]
+    _need(obs, ("tick", "player", "money", "income", "my_base_hp", "enemy_base_hp",
+                "my_units", "enemy_units", "available_actions"), errs, "observation")
+    if errs:
+        return errs
+    if obs.get("game", game) != game:
+        errs.append(f"observation: game must be '{game}'")
+    if not _int(obs["tick"]) or obs["tick"] < 0:
+        errs.append("observation: tick must be int >= 0")
+    if obs["player"] not in (0, 1):
+        errs.append("observation: player must be 0 or 1")
+    for k in ("money", "income", "my_base_hp", "enemy_base_hp"):
+        if not _int(obs[k]):
+            errs.append(f"observation: {k} must be int")
+    for side in ("my_units", "enemy_units"):
+        if not isinstance(obs[side], list):
+            errs.append(f"observation: {side} must be list")
+            continue
+        for u in obs[side]:
+            if not isinstance(u, dict) or u.get("type") not in UNITS[game] or not _int(u.get("id")) or not _int(u.get("hp")):
+                errs.append(f"observation: bad unit in {side}: {u}")
+            elif game == "battlecats" and not _num(u.get("position")):
+                errs.append(f"observation: unit needs numeric position: {u}")
+            elif game == "clash" and not (_int(u.get("x")) and _int(u.get("y"))):
+                errs.append(f"observation: unit needs int x,y: {u}")
+    if not isinstance(obs["available_actions"], list) or any(a not in ACTIONS[game] for a in obs["available_actions"]):
+        errs.append("observation: available_actions must be subset of " + str(ACTIONS[game]))
+    if game == "clash":
+        _need(obs, ("map", "my_buildings", "enemy_buildings", "trained"), errs, "observation")
+        if not errs:
+            m = obs["map"]
+            if not (isinstance(m, dict) and _int(m.get("width")) and _int(m.get("height"))):
+                errs.append("observation: map needs int width,height")
+            for side in ("my_buildings", "enemy_buildings"):
+                for b in obs[side]:
+                    if not (isinstance(b, dict) and b.get("type") in BUILDINGS and all(_int(b.get(k)) for k in ("id", "x", "y", "hp", "level"))):
+                        errs.append(f"observation: bad building in {side}: {b}")
+    return errs
+
+
+def validate_action(action, game="battlecats"):
+    if not isinstance(action, dict):
+        return ["action: not an object"]
+    name = action.get("action")
+    if name not in ACTIONS[game]:
+        return [f"action: unknown action {name!r} (allowed {ACTIONS[game]})"]
+    errs = []
+    if game == "battlecats":
+        if name == "spawn" and action.get("unit") not in UNITS[game]:
+            errs.append("action: spawn needs unit in " + str(UNITS[game]))
+    else:
+        if name == "build":
+            if action.get("building") not in BUILDABLE:
+                errs.append("action: build needs building in " + str(BUILDABLE))
+            if not (_int(action.get("x")) and _int(action.get("y"))):
+                errs.append("action: build needs int x,y")
+        elif name == "upgrade":
+            if not _int(action.get("building_id")):
+                errs.append("action: upgrade needs int building_id")
+        elif name == "train":
+            if action.get("unit") not in UNITS[game]:
+                errs.append("action: train needs unit in " + str(UNITS[game]))
+        elif name == "deploy":
+            if action.get("unit") not in UNITS[game]:
+                errs.append("action: deploy needs unit in " + str(UNITS[game]))
+            if not (_int(action.get("x")) and _int(action.get("y"))):
+                errs.append("action: deploy needs int x,y")
+    return errs
+
+
+def validate_event(ev, game="battlecats"):
+    if not isinstance(ev, dict) or not _int(ev.get("tick")) or "event" not in ev:
+        return ["event: needs int tick and 'event'"]
+    kind = ev["event"]
+    req = EVENTS[game].get(kind) or COMMON_EVENTS.get(kind)
+    if req is None:
+        return [f"event: unknown event {kind!r}"]
+    errs = []
+    _need(ev, req, errs, f"event {kind}")
+    if kind == "invalid_action" and ev.get("reason") not in INVALID_REASONS:
+        errs.append(f"event invalid_action: reason {ev.get('reason')!r} not in INVALID_REASONS")
+    return errs
+
+
+def validate_state(st, game="battlecats"):
+    errs = []
+    if not isinstance(st, dict):
+        return ["state: not an object"]
+    _need(st, ("tick", "money", "base_hp", "units"), errs, "state")
+    if errs:
+        return errs
+    for k in ("money", "base_hp"):
+        if not (isinstance(st[k], list) and len(st[k]) == 2 and all(_int(v) for v in st[k])):
+            errs.append(f"state: {k} must be [int, int]")
+    for u in st["units"]:
+        if not (isinstance(u, dict) and u.get("owner") in (0, 1) and u.get("type") in UNITS[game] and _int(u.get("id")) and _int(u.get("hp"))):
+            errs.append(f"state: bad unit {u}")
+    if game == "clash":
+        _need(st, ("buildings",), errs, "state")
+        if not errs:
+            for b in st["buildings"]:
+                if not (isinstance(b, dict) and b.get("owner") in (0, 1) and b.get("type") in BUILDINGS and all(_int(b.get(k)) for k in ("id", "x", "y", "hp", "level"))):
+                    errs.append(f"state: bad building {b}")
+    return errs
+
+
+def validate_summary(sm, game="battlecats"):
+    errs = []
+    if not isinstance(sm, dict):
+        return ["summary: not an object"]
+    _need(sm, ("schema_version", "game", "winner", "ticks", "seed", "action_count", "invalid_actions",
+               "invalid_action_rate", "damage_dealt", "money"), errs, "summary")
+    if errs:
+        return errs
+    if sm["game"] != game:
+        errs.append(f"summary: game must be '{game}'")
+    if sm["winner"] not in (None, 0, 1):
+        errs.append("summary: winner must be null, 0 or 1")
+    if not (isinstance(sm["damage_dealt"], list) and len(sm["damage_dealt"]) == 2):
+        errs.append("summary: damage_dealt must be a 2-list")
+    key = "base_hp" if game == "battlecats" else "destruction_pct"
+    if key not in sm:
+        errs.append(f"summary: missing '{key}'")
+    return errs
+
+
+def validate_replay_line(line, game=None):
+    """リプレイ(JSONL)の1行。header の game を以降の行で使う。戻り値: (エラー, game)"""
+    if not isinstance(line, dict) or "type" not in line:
+        return ["replay: line needs 'type'"], game
+    t = line["type"]
+    if t == "header":
+        errs = []
+        _need(line, ("schema_version", "game", "seed"), errs, "replay header")
+        if not errs:
+            if line["schema_version"] != SCHEMA_VERSION:
+                errs.append(f"replay header: schema_version must be {SCHEMA_VERSION}")
+            if line["game"] not in GAMES:
+                errs.append("replay header: unknown game")
+            else:
+                game = line["game"]
+        return errs, game
+    if game is None:
+        return ["replay: header must come first"], game
+    body = {k: v for k, v in line.items() if k != "type"}
+    if t == "event":
+        return validate_event(body, game), game
+    if t == "state":
+        return validate_state(body, game), game
+    if t == "summary":
+        return validate_summary(body, game), game
+    return [f"replay: unknown type {t!r}"], game
+
+
+def validate_replay(lines):
+    errs, game = [], None
+    for i, line in enumerate(lines):
+        e, game = validate_replay_line(line, game)
+        errs += [f"line {i + 1}: {x}" for x in e]
+    if not lines or lines[0].get("type") != "header":
+        errs.append("replay: first line must be header")
+    if not lines or lines[-1].get("type") != "summary":
+        errs.append("replay: last line must be summary")
+    return errs
+
+
+def validate_rule_bot(doc):
+    errs = []
+    if not isinstance(doc, dict):
+        return ["rule bot: not an object"]
+    _need(doc, ("schema_version", "game", "rules"), errs, "rule bot")
+    if errs:
+        return errs
+    game = doc["game"]
+    if game not in GAMES:
+        return ["rule bot: unknown game"]
+    for i, r in enumerate(doc["rules"]):
+        w = f"rule[{i}]"
+        if not isinstance(r, dict) or "when" not in r or "do" not in r:
+            errs.append(f"{w}: needs 'when' and 'do'")
+            continue
+        cond = r["when"]
+        if cond != "always":
+            allc = cond.get("all") if isinstance(cond, dict) else None
+            if not isinstance(allc, list) or not allc:
+                errs.append(f"{w}: when must be 'always' or {{'all': [...]}}")
+            else:
+                for c in allc:
+                    if not (isinstance(c, dict) and c.get("var") in RULE_VARS and c.get("op") in RULE_OPS and _num(c.get("value"))):
+                        errs.append(f"{w}: bad condition {c} (vars {RULE_VARS}, ops {RULE_OPS})")
+        errs += [f"{w}: {e}" for e in validate_action(r["do"], game)]
+    return errs
