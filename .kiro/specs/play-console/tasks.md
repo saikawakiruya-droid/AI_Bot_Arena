@@ -132,7 +132,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_human.py"` が成功する
   - _Requirements: 6.2, 6.4_
 
-- [ ] 4.4 試合の実行と結果表示を作る(Session)
+- [x] 4.4 試合の実行と結果表示を作る(Session)
   - 先に、開始時にゲーム名・陣営・相手の方針・シナリオ・乱数シード・最大tickが表示されること、人間を指定の陣営に、相手の方針のダミーエージェントを反対の陣営に置いて最後まで進むこと、試合後に最後の判断以降のイベント要約と結果が表示されること、投了時は投了と打ち切り時点の集計が表示されることを、両ゲーム・両陣営で確かめるテストを書く
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_session.py"` が成功する
   - _Requirements: 1.1, 1.2, 1.3, 1.6, 7.1, 7.2_
