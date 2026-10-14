@@ -135,5 +135,44 @@ class ResultAndEventTests(unittest.TestCase):
         self.assertGreater(bot.delivered, 0)
 
 
+class ResignTests(unittest.TestCase):
+    def test_quit_then_yes_stops_the_match(self):
+        result, out, bot = _play("battlecats", ["spawn swordsman", "quit", "y"], scenario="basic")
+        self.assertEqual(result.stopped_by, 0)
+        self.assertEqual([a["tick"] for a in _mine(result)], [0])  # 投了の判断では行動を処理しない
+        self.assertTrue(bot.stop_requested())
+        self.assertIn("投了しますか? (y/n)> y\n投了します。\n", out)
+        self.assertEqual(result.events[-1]["event"], "match_end")
+
+    def test_quit_then_other_answer_returns_to_decision(self):
+        result, out, bot = _play("battlecats", ["q", "n", "quit", "はい", "spawn swordsman"])
+        self.assertIsNone(result.stopped_by)
+        self.assertFalse(bot.stop_requested())
+        self.assertEqual(out.count("投了を取り消しました。"), 2)
+        self.assertEqual(_mine(result)[0]["action"], {"action": "spawn", "unit": "swordsman"})
+        self.assertEqual(len(_mine(result)), 4)
+
+    def test_quit_on_second_side(self):
+        result, _, _ = _play("clash", ["quit", "Y"], me=1)
+        self.assertEqual(result.stopped_by, 1)
+        self.assertEqual(_mine(result, 1), [])
+
+    def test_end_of_interactive_input_stops_the_match(self):
+        for lines in ([], ["spawn swordsman"], ["spawn"], ["quit"]):
+            with self.subTest(lines=lines):
+                result, out, _ = _play("battlecats", lines, fallback=False)
+                self.assertEqual(result.stopped_by, 0)
+                self.assertIn("入力が終わったため、投了として試合を打ち切ります。", out)
+
+    def test_end_of_interactive_input_with_console_input(self):
+        game = get_game("battlecats")
+        sc = game.make_scenario("short")
+        out = io.StringIO()
+        bot = human.HumanBot(game, game.catalog(sc), 0, inputs.ConsoleInput(io.StringIO("wait\n")), Screen(out))
+        result = game.run_match([bot, AgentMock(FixedPolicy(WAIT))], sc)
+        self.assertEqual(result.stopped_by, 0)
+        self.assertEqual([a["tick"] for a in _mine(result)], [0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -127,7 +127,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_human.py"` が成功する
   - _Requirements: 3.7, 4.1, 4.2, 4.3, 5.1, 5.2, 5.4, 5.5_
 
-- [ ] 4.3 投了と入力終端を作る
+- [x] 4.3 投了と入力終端を作る
   - 先に、`quit` の後の確認で `y` なら試合が打ち切られ(エンジンが中断した陣営を記録)、`y` 以外なら判断に戻ること、対話入力の終端でも打ち切られることを確かめるテストを書く
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_human.py"` が成功する
   - _Requirements: 6.2, 6.4_

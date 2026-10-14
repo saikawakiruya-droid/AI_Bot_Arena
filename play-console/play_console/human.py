@@ -4,12 +4,14 @@
 ヘルプ・状態表示・解釈できない入力・引数入力の取り消しは decide 内のループで処理し、判断を消費しない。
 """
 from .commands import ArgRequest, Meta, ParseError, build_menu, fill_arg, parse_line
-from .inputs import InputContext
+from .inputs import InputContext, InputEnded
 from .messages import describe_result, help_text, summarize_events
 from .render import render_turn
 
 MENU_PROMPT = "> 番号かコマンドを入力: "
 META_LINE = "  help=ヘルプ status=再表示 quit=投了"
+CONFIRM_PROMPT = "投了しますか? (y/n)> "
+WAIT = {"action": "wait"}
 
 
 class HumanBot:
@@ -22,6 +24,7 @@ class HumanBot:
         self.pending_events = []    # 次の判断で要約表示するイベント
         self.delivered = 0          # エンジンから受け取ったイベントの総数
         self.last_obs = None
+        self.stopped = False        # 投了済み(エンジンは stop_requested を見て行動を処理しない)
 
     # --- エンジンのフック ---
     def on_events(self, events):
@@ -33,6 +36,10 @@ class HumanBot:
         """自分の行動の結果を直ちに表示する。この行動のイベントは結果の文で伝えるので要約には回さない。"""
         self.delivered += len(result.get("events") or ())
         self.screen.line(describe_result(self.game.name, result, self.last_obs, self.cat))
+
+    def stop_requested(self):
+        """投了(または対話入力の終端)のあと真。"""
+        return self.stopped
 
     def undelivered(self, events):
         """エンジンのイベント列のうち、まだ受け取っていない末尾(試合後の要約用)。"""
@@ -49,6 +56,15 @@ class HumanBot:
         self.pending_events = []
         menu = build_menu(name, obs, self.cat)
         self._show_turn(obs, menu)
+        try:
+            return self._read_action(obs, menu)
+        except InputEnded:
+            self.screen.line("入力が終わったため、投了として試合を打ち切ります。")
+            return self._resign()
+
+    def _read_action(self, obs, menu):
+        """行動が確定するまで読む。投了が確定したら待機を返す。入力の終端は InputEnded のまま上げる。"""
+        name = self.game.name
         while True:
             line = self.inp.read(MENU_PROMPT, InputContext(name, obs, "menu"), self.screen)
             try:
@@ -63,8 +79,18 @@ class HumanBot:
                 self.screen.line(help_text(name, self.cat, obs))
             elif parsed is Meta.STATUS:
                 self._show_turn(obs, menu)
+            elif parsed is Meta.QUIT:
+                answer = self.inp.read(CONFIRM_PROMPT, InputContext(name, obs, "confirm"), self.screen)
+                if answer.strip().lower() == "y":
+                    self.screen.line("投了します。")
+                    return self._resign()
+                self.screen.line("投了を取り消しました。")
             else:
                 return parsed
+
+    def _resign(self):
+        self.stopped = True
+        return dict(WAIT)
 
     def _show_turn(self, obs, menu):
         self.screen.line(render_turn(self.game.name, obs, self.cat, self.me))
