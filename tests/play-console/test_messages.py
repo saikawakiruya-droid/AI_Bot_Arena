@@ -308,6 +308,14 @@ class SummarizeEventsTests(unittest.TestCase):
                 self.assertNotIn("{", lines[0])
                 self.assertNotIn("出来事: ", lines[0], (game, kind))
 
+    def test_match_end_after_resign_says_who_resigned(self):
+        ev = {"event": "match_end", "tick": 15, "winner": None, "ticks": 15}
+        self.assertEqual(m.summarize_events("battlecats", [ev], 0, stopped_by=0),
+                         ["試合が終わりました(tick 15、あなたが投了)"])
+        self.assertEqual(m.summarize_events("clash", [ev], 0, stopped_by=1),
+                         ["試合が終わりました(tick 15、相手が投了)"])
+        self.assertEqual(m.summarize_events("clash", [ev], 0), ["試合が終わりました(tick 15、引き分け)"])
+
     def test_real_match_events(self):
         r = battlecats_mock.run_match(
             [_Wait({"action": "spawn", "unit": "swordsman"}), _Wait({"action": "spawn", "unit": "archer"})],
