@@ -148,7 +148,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_cli.py"` が成功し、`python play-console/play.py battlecats --autopilot threshold --scenario short` が最後まで進んで結果を表示する
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 8.1, 8.2, 8.5, 8.7, 9.2_
 
-- [ ] 5. 通しの検証、実例、文書
+- [x] 5. 通しの検証、実例、文書
 - [x] 5.1 疑似プレイの通しテストを作る
   - 両ゲーム × 両陣営で、入力スクリプト+自動操縦の疑似プレイが最後まで進み結果が表示されること、スクリプト切れの通知が出て最後まで進むこと、同じ条件の2回のプレイ記録が一致すること、相手を random にしたとき相手の無効な行動が要約に「相手」として出ることを確かめる
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_session.py"` が成功する
@@ -176,7 +176,7 @@
   - 完了条件: README のコマンドをそのまま実行して全件成功する
   - _Requirements: 11.5_
 
-- [ ] 5.6 全体の回帰確認
+- [x] 5.6 全体の回帰確認
   - すべてのテストフォルダ(契約、両モック、ダミーエージェント、表示モック、play-console)を実行し、既存のテストが壊れていないことを確かめる
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"`、`python -m unittest discover -s tests/game-clash_mock -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/arena-interface -p "test_*.py"`、`python -m unittest discover -s tests/minecraft-world_mock -p "test_*.py"` がすべて成功する
   - _Requirements: 10.4, 10.5, 12.4_
