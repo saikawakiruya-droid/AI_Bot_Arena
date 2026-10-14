@@ -315,6 +315,8 @@ def run_match(bots, scenario="basic"):
                 if on_events is not None:
                     on_events(a.events[cursor[p]:])
                     cursor[p] = len(a.events)
+                # decide の例外で記録される bot_error も行動結果のイベントとして渡すため、ここで区切る
+                n0, m0 = len(a.events), a.money[p]
                 try:
                     action = bot.decide(obs[p])
                 except Exception as e:
@@ -324,7 +326,6 @@ def run_match(bots, scenario="basic"):
                 if stop is not None and stop():
                     stopped_by = p
                     break
-                n0, m0 = len(a.events), a.money[p]
                 a.act(p, action)
                 on_result = getattr(bot, "on_action_result", None)
                 if on_result is not None:

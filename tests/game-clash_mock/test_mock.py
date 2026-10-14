@@ -320,6 +320,21 @@ class HookTests(unittest.TestCase):
         self.assertEqual(r.events[-1]["stopped_by"], 1)
         self.assertEqual(v.validate_replay(r.replay()), [])
 
+    def test_bot_error_in_decide_is_delivered_to_hooks(self):
+        class Raiser(HookBot):
+            def decide(self, obs):
+                super().decide(obs)
+                if self.decisions == 2:
+                    raise RuntimeError("boom")
+                return {"action": "train", "unit": "soldier"}
+        h = Raiser([])
+        r = run_match([h, HookBot([])], "short")
+        errs = [e for e in h.received if e["event"] == "bot_error"]
+        self.assertEqual([(e["player"], e["tick"]) for e in errs], [(0, 5)])
+        result = [c[1] for c in h.calls if c[0] == "result"][1]
+        self.assertEqual([e["event"] for e in result["events"]], ["bot_error"])
+        self.assertEqual(h.received, r.events[:len(h.received)])
+
     def test_normal_match_end_has_no_stopped_by(self):
         r = run_match(scripted(), "short")
         self.assertNotIn("stopped_by", r.events[-1])
