@@ -5,7 +5,7 @@
 """
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Optional
+from typing import Optional
 
 from arena_interface.validate import validate_action
 
