@@ -103,5 +103,37 @@ class NonConsumingInputTests(unittest.TestCase):
         self.assertTrue(all(a["action"] == WAIT for a in _mine(result, 0)))
 
 
+class ResultAndEventTests(unittest.TestCase):
+    def test_valid_result_shows_money_change_right_after_input(self):
+        _, out, _ = _play("battlecats", ["spawn swordsman"])
+        self.assertRegex(out, r"> 番号かコマンドを入力: spawn swordsman\n剣士を召喚しました\(ID \d+\)。資金 150→100\n")
+
+    def test_invalid_result_shows_reason_with_needed_and_owned_money(self):
+        _, out, _ = _play("battlecats", ["upgrade"])
+        self.assertIn("> 番号かコマンドを入力: upgrade\n"
+                      "収入アップできませんでした: 資金が足りません(必要 200円、所持 150円)\n", out)
+
+    def test_wait_result_is_shown(self):
+        _, out, _ = _play("battlecats", ["wait"])
+        self.assertIn("> 番号かコマンドを入力: wait\n待機しました\n", out)
+
+    def test_next_decision_summarizes_opponent_actions_and_attacks_without_own_duplicates(self):
+        spawn = {"action": "spawn", "unit": "swordsman"}
+        _, out, _ = _play("battlecats", ["spawn swordsman"] * 40, scenario="basic",
+                          opponent=spawn, max_ticks=200)
+        summaries = [part.split("==== tick")[0] for part in out.split("[前回からの出来事]\n")[1:]]
+        self.assertIn("相手: 剣士を召喚しました", summaries[1])
+        self.assertTrue(any("の基地を攻撃" in s or "のユニットを攻撃" in s for s in summaries))
+        self.assertFalse(any("あなた: 剣士を召喚しました" in s for s in summaries))
+
+    def test_delivered_counts_events_and_tail_is_available_after_match(self):
+        result, _, bot = _play("battlecats", ["spawn swordsman", "upgrade"])
+        self.assertEqual(bot.pending_events, [])  # 最後の判断で表示済み
+        tail = bot.undelivered(result.events)
+        self.assertEqual(tail, result.events[bot.delivered:])
+        self.assertEqual(tail[-1]["event"], "match_end")
+        self.assertGreater(bot.delivered, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@
 """
 from .commands import ArgRequest, Meta, ParseError, build_menu, fill_arg, parse_line
 from .inputs import InputContext
-from .messages import help_text, summarize_events
+from .messages import describe_result, help_text, summarize_events
 from .render import render_turn
 
 MENU_PROMPT = "> 番号かコマンドを入力: "
@@ -28,6 +28,15 @@ class HumanBot:
         """前回の通知以降のイベント。次の decide で要約して表示する。"""
         self.pending_events.extend(events)
         self.delivered += len(events)
+
+    def on_action_result(self, result):
+        """自分の行動の結果を直ちに表示する。この行動のイベントは結果の文で伝えるので要約には回さない。"""
+        self.delivered += len(result.get("events") or ())
+        self.screen.line(describe_result(self.game.name, result, self.last_obs, self.cat))
+
+    def undelivered(self, events):
+        """エンジンのイベント列のうち、まだ受け取っていない末尾(試合後の要約用)。"""
+        return events[self.delivered:]
 
     # --- ボットのインターフェース ---
     def decide(self, obs):
