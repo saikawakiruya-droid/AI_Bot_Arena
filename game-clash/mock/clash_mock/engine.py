@@ -19,6 +19,22 @@ TOWN_HP = 300
 UNIT = {"soldier": (40, 4, 1, 30), "archer": (25, 3, 3, 60)}
 TOWER_DMG, TOWER_RANGE, TOWER_EVERY = 8, 3, 2
 MAX_LEVEL = 3
+UPGRADE_COST_PER_LEVEL = 50  # 強化のコストは「現在のレベル × これ」
+UPGRADE_HP_GAIN = 20         # 強化1回で増える建物のHP
+MINE_INCOME = 5              # 鉱山1つで増える収入
+MONEY_CAP = 1000             # 収入の加算で切り詰める資金の上限(本 spec では挙動を変えない)
+INCOME_EVERY = 5             # 収入を加算する間隔(tick)
+
+
+def build_x_range(width, player):
+    """陣営が建設できる x の範囲 [x0, x1](両端を含む)。先手は左半分、後手は右半分。"""
+    half = width // 2
+    return [0, half - 1] if player == 0 else [half, width - 1]
+
+
+def upgrade_cost(level):
+    """現在のレベルが level の建物を強化するコスト。"""
+    return UPGRADE_COST_PER_LEVEL * level
 
 
 @dataclass
@@ -47,6 +63,7 @@ class MatchResult:
     states: list
     summary: dict
     actions: list = field(default_factory=list)
+    stopped_by: int | None = None  # 中断(投了)を求めた陣営。通常終了は None
 
     def replay(self):
         s = self.scenario
@@ -78,7 +95,8 @@ class ClashArena:
         self.events.append({"tick": self.tick, "event": kind, **kw})
 
     def _own_half(self, p, x):
-        return x < self.sc.width // 2 if p == 0 else x >= self.sc.width // 2
+        x0, x1 = build_x_range(self.sc.width, p)
+        return x0 <= x <= x1
 
     def observe(self, p):
         pub = lambda b: {k: b[k] for k in ("id", "type", "x", "y", "hp", "level")}  # noqa: E731
@@ -124,7 +142,7 @@ class ClashArena:
                     b = self._add_building(p, action["building"], x, y, BUILD[action["building"]][0])
                     self.total_hp[p] += b["hp"]
                     if b["type"] == "mine":
-                        self.income[p] += 5
+                        self.income[p] += MINE_INCOME
                     self.log("build", player=p, building=b["type"], id=b["id"], x=x, y=y)
             elif name == "upgrade":
                 b = next((b for b in self.buildings if b["id"] == action["building_id"] and b["owner"] == p), None)
@@ -132,13 +150,13 @@ class ClashArena:
                     reason = "not_found"
                 elif b["level"] >= MAX_LEVEL:
                     reason = "max_level"
-                elif self.money[p] < 50 * b["level"]:
+                elif self.money[p] < upgrade_cost(b["level"]):
                     reason = "insufficient_money"
                 else:
-                    self.money[p] -= 50 * b["level"]
+                    self.money[p] -= upgrade_cost(b["level"])
                     b["level"] += 1
-                    b["hp"] += 20
-                    self.total_hp[p] += 20
+                    b["hp"] += UPGRADE_HP_GAIN
+                    self.total_hp[p] += UPGRADE_HP_GAIN
                     self.log("upgrade", player=p, id=b["id"], level=b["level"])
             elif name == "train":
                 if self.money[p] < UNIT[action["unit"]][3]:
@@ -175,9 +193,9 @@ class ClashArena:
 
     def step(self):
         self.tick += 1
-        if self.tick % 5 == 0:
+        if self.tick % INCOME_EVERY == 0:
             for p in (0, 1):
-                self.money[p] = min(1000, self.money[p] + self.income[p])
+                self.money[p] = min(MONEY_CAP, self.money[p] + self.income[p])
         # ユニットの行動
         for u in self.units:
             targets = [b for b in self.buildings if b["owner"] != u["owner"] and b["hp"] > 0]
@@ -250,25 +268,80 @@ class ClashArena:
                 "damage_dealt": list(self.damage_dealt)}
 
 
+def _scenario(scenario):
+    return SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+
+
+def catalog(scenario="basic"):
+    """ルールの値の公開窓口。値はすべて行動の判定と同じ定数・関数から作る。"""
+    sc = _scenario(scenario)
+    return {
+        "game": "clash",
+        "money_cap": MONEY_CAP,
+        "income_every": INCOME_EVERY,
+        "max_ticks": sc.max_ticks,
+        "interval": sc.interval,
+        "units": {name: {"hp": hp, "damage": dmg, "range": rng, "train_cost": cost}
+                  for name, (hp, dmg, rng, cost) in UNIT.items()},
+        "buildings": {name: {"hp": hp, "cost": cost} for name, (hp, cost) in BUILD.items()},
+        "town_hall_hp": TOWN_HP,
+        "upgrade": {"cost_per_level": UPGRADE_COST_PER_LEVEL, "max_level": MAX_LEVEL, "hp_gain": UPGRADE_HP_GAIN},
+        "mine_income": MINE_INCOME,
+        "tower": {"damage": TOWER_DMG, "range": TOWER_RANGE, "every": TOWER_EVERY},
+        "map": {"width": sc.width, "height": sc.height},
+        "build_x_range": [build_x_range(sc.width, p) for p in (0, 1)],
+    }
+
+
 def run_match(bots, scenario="basic"):
-    sc = SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+    """bots は decide(obs) を持つ2体。任意のフック(すべて省略可):
+    on_events(events) -- 判断の直前に、前回の通知以降のイベントを渡す
+    on_action_result(result) -- 行動の処理直後に、行動結果(tick, player, action, valid, reason,
+        money_before, money_after, events)を渡す
+    stop_requested() -- decide の直後に呼ぶ。真なら行動を処理せずに試合を打ち切る(stopped_by に記録)
+    各陣営が on_events と on_action_result で受け取るイベントを順に連結すると、イベント列の先頭部分に一致する。
+    """
+    sc = _scenario(scenario)
     a = ClashArena(sc)
     a.snapshot()
-    while not a.finished():
+    cursor = [0, 0]
+    stopped_by = None
+    while not a.finished() and stopped_by is None:
         if a.tick % sc.interval == 0:
             obs = [a.observe(p) for p in (0, 1)]
             for p in (0, 1):
+                bot = bots[p]
+                on_events = getattr(bot, "on_events", None)
+                if on_events is not None:
+                    on_events(a.events[cursor[p]:])
+                    cursor[p] = len(a.events)
+                # decide の例外で記録される bot_error も行動結果のイベントとして渡すため、ここで区切る
+                n0, m0 = len(a.events), a.money[p]
                 try:
-                    action = bots[p].decide(obs[p])
+                    action = bot.decide(obs[p])
                 except Exception as e:
                     a.log("bot_error", player=p, error=f"{type(e).__name__}: {str(e)[:200]}")
                     action = {"action": "wait"}
+                stop = getattr(bot, "stop_requested", None)
+                if stop is not None and stop():
+                    stopped_by = p
+                    break
                 a.act(p, action)
+                on_result = getattr(bot, "on_action_result", None)
+                if on_result is not None:
+                    rec = a.actions[-1]
+                    on_result({"tick": rec["tick"], "player": p, "action": rec["action"], "valid": rec["valid"],
+                               "reason": rec["reason"], "money_before": m0, "money_after": a.money[p],
+                               "events": a.events[n0:]})
+                    cursor[p] = len(a.events)
+            if stopped_by is not None:
+                break
         a.step()
         if a.tick % sc.state_interval == 0:
             a.snapshot()
     if a.states[-1]["tick"] != a.tick:
         a.snapshot()
     summ = a.summary()
-    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], destruction_pct=summ["destruction_pct"])
-    return MatchResult(sc, a.events, a.states, summ, a.actions)
+    extra = {} if stopped_by is None else {"stopped_by": stopped_by}
+    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], destruction_pct=summ["destruction_pct"], **extra)
+    return MatchResult(sc, a.events, a.states, summ, a.actions, stopped_by)

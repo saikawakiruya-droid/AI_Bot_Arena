@@ -17,6 +17,11 @@ STATS = {"swordsman": (50, 90, 2, 10), "shield": (100, 220, 1, 6), "archer": (15
 UNIT_LIMIT = 30
 INCOME_CAP = 30
 BASE_ATTACK_EVERY = 5
+MONEY_CAP = 1000    # 収入の加算で到達できる資金の上限(上限以上の資金は収入で変えない)
+INCOME_EVERY = 5    # 収入を加算する間隔(tick)
+UPGRADE_INCOME_COST = 200  # 収入アップのコスト
+UPGRADE_INCOME_STEP = 5    # 収入アップ1回の増分
+LANE_LENGTH = 100   # レーン長。先手の基地は位置 LANE_LENGTH - 1、後手の基地は位置 1
 
 
 @dataclass
@@ -44,6 +49,7 @@ class MatchResult:
     states: list
     summary: dict
     actions: list = field(default_factory=list)
+    stopped_by: int | None = None  # 中断(投了)を求めた陣営。通常終了は None
 
     def replay(self):
         return build_replay("battlecats", self.scenario.seed, self.events, self.states, self.summary,
@@ -95,7 +101,7 @@ class MockArena:
                 reason = "unit_limit"
             else:
                 self.money[player] -= cost
-                start = 5 if player == 0 else 95
+                start = 5 if player == 0 else LANE_LENGTH - 5
                 pos = start + (self.rng.randint(0, 2) if player == 0 else -self.rng.randint(0, 2))
                 uid = self.next_id
                 self.next_id += 1
@@ -103,13 +109,13 @@ class MockArena:
                                    "hp": STATS[action["unit"]][1]})
                 self.log("spawn", player=player, unit=action["unit"], id=uid)
         elif action["action"] == "upgrade_income":
-            if self.money[player] < 200:
+            if self.money[player] < UPGRADE_INCOME_COST:
                 reason = "insufficient_money"
             elif self.income[player] >= INCOME_CAP:
                 reason = "income_cap"
             else:
-                self.money[player] -= 200
-                self.income[player] += 5
+                self.money[player] -= UPGRADE_INCOME_COST
+                self.income[player] += UPGRADE_INCOME_STEP
                 self.log("upgrade_income", player=player, income=self.income[player])
         self.actions.append({"tick": self.tick, "player": player, "action": action, "valid": reason is None,
                              "reason": reason or "ok"})
@@ -118,15 +124,16 @@ class MockArena:
 
     def step(self):
         self.tick += 1
-        if self.tick % 5 == 0:
+        if self.tick % INCOME_EVERY == 0:
             for p in (0, 1):
-                self.money[p] = min(1000, self.money[p] + self.income[p])
+                if self.money[p] < MONEY_CAP:
+                    self.money[p] = min(MONEY_CAP, self.money[p] + self.income[p])
         for u in self.units:
             sp, dmg = STATS[u["type"]][2], STATS[u["type"]][3]
-            at_base = u["position"] >= 99 if u["owner"] == 0 else u["position"] <= 1
+            at_base = u["position"] >= LANE_LENGTH - 1 if u["owner"] == 0 else u["position"] <= 1
             if not at_base:
                 step = sp if u["owner"] == 0 else -sp
-                u["position"] = max(1, min(99, u["position"] + step))
+                u["position"] = max(1, min(LANE_LENGTH - 1, u["position"] + step))
             elif self.tick % BASE_ATTACK_EVERY == 0:
                 tgt = 1 - u["owner"]
                 real = min(dmg, self.base_hp[tgt])
@@ -152,25 +159,77 @@ class MockArena:
                 "damage_dealt": list(self.damage_dealt)}
 
 
+def _scenario(scenario):
+    return SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+
+
+def catalog(scenario="basic"):
+    """ルールの値の公開窓口。値はすべて行動の判定と同じ定数から作る。"""
+    sc = _scenario(scenario)
+    return {
+        "game": "battlecats",
+        "money_cap": MONEY_CAP,
+        "income_every": INCOME_EVERY,
+        "max_ticks": sc.max_ticks,
+        "interval": sc.interval,
+        "units": {name: {"cost": c, "hp": hp, "speed": sp, "base_damage": dmg}
+                  for name, (c, hp, sp, dmg) in STATS.items()},
+        "unit_limit": UNIT_LIMIT,
+        "upgrade_income": {"cost": UPGRADE_INCOME_COST, "step": UPGRADE_INCOME_STEP, "cap": INCOME_CAP},
+        "lane_length": LANE_LENGTH,
+        "base_attack_every": BASE_ATTACK_EVERY,
+    }
+
+
 def run_match(bots, scenario="basic"):
-    sc = SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+    """bots は decide(obs) を持つ2体。任意のフック(すべて省略可):
+    on_events(events) -- 判断の直前に、前回の通知以降のイベントを渡す
+    on_action_result(result) -- 行動の処理直後に、行動結果(tick, player, action, valid, reason,
+        money_before, money_after, events)を渡す
+    stop_requested() -- decide の直後に呼ぶ。真なら行動を処理せずに試合を打ち切る(stopped_by に記録)
+    各陣営が on_events と on_action_result で受け取るイベントを順に連結すると、イベント列の先頭部分に一致する。
+    """
+    sc = _scenario(scenario)
     a = MockArena(sc)
     a.snapshot()
-    while not a.finished():
+    cursor = [0, 0]
+    stopped_by = None
+    while not a.finished() and stopped_by is None:
         if a.tick % sc.interval == 0:
             obs = [a.observe(p) for p in (0, 1)]
             for p in (0, 1):
+                bot = bots[p]
+                on_events = getattr(bot, "on_events", None)
+                if on_events is not None:
+                    on_events(a.events[cursor[p]:])
+                    cursor[p] = len(a.events)
+                # decide の例外で記録される bot_error も行動結果のイベントとして渡すため、ここで区切る
+                n0, m0 = len(a.events), a.money[p]
                 try:
-                    action = bots[p].decide(obs[p])
+                    action = bot.decide(obs[p])
                 except Exception as e:  # 本物のエンジンも落とさず待機に置換する想定
                     a.log("bot_error", player=p, error=f"{type(e).__name__}: {str(e)[:200]}")
                     action = {"action": "wait"}
+                stop = getattr(bot, "stop_requested", None)
+                if stop is not None and stop():
+                    stopped_by = p
+                    break
                 a.act(p, action)
+                on_result = getattr(bot, "on_action_result", None)
+                if on_result is not None:
+                    rec = a.actions[-1]
+                    on_result({"tick": rec["tick"], "player": p, "action": rec["action"], "valid": rec["valid"],
+                               "reason": rec["reason"], "money_before": m0, "money_after": a.money[p],
+                               "events": a.events[n0:]})
+                    cursor[p] = len(a.events)
+            if stopped_by is not None:
+                break
         a.step()
         if a.tick % sc.state_interval == 0:
             a.snapshot()
     if a.states[-1]["tick"] != a.tick:
         a.snapshot()
     summ = a.summary()
-    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"])
-    return MatchResult(sc, a.events, a.states, summ, a.actions)
+    extra = {} if stopped_by is None else {"stopped_by": stopped_by}
+    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"], **extra)
+    return MatchResult(sc, a.events, a.states, summ, a.actions, stopped_by)
