@@ -1,0 +1,48 @@
+# 意思決定記録
+
+形式: 日付・決定内容・理由・検討した代替案。新しいものを下に追記する。
+
+## D-001 (2026-10-15) spec の名前とスコープ
+- **決定:** フィーチャー名は `ai-agent-improvement-loop`。スコープは「実AI接続 → 試合中の判断 → 試合後のログ分析・ボット修正 → 再対戦評価」(ロードマップの Phase 2〜3 相当)
+- **理由:** 引き継ぎ資料の「次の優先タスク」がこのループ全体を指しているため
+- **除外:** 可視化(Phase 4)、クラクラ型(Phase 5)、Minecraft統合(Phase 6)は別の spec とする
+- **代替案:** プロジェクト全体を1つの spec にする案。範囲が広すぎるため見送り
+
+## D-002 (2026-10-15) spec の置き場所
+- **決定:** `AI_Bot_Arena/.kiro/` に置く。`cc_space/.kiro/settings/` のテンプレート一式をコピーし、作成済みの spec を `cc_space/.kiro/specs/` から `AI_Bot_Arena/.kiro/specs/ai-agent-improvement-loop/` へ移動した
+- **理由:** ユーザーの指示(このディレクトリから `.kiro` を見たい)。当初は `AI_Bot_Arena/` に `.kiro` が無く、`cc_space` 直下に暫定で作成していた
+- **代替案:** `cc_space` 直下のまま使う案。プロジェクト単位で完結させたいため見送り
+- **注意:** `cc_space/.kiro/settings/` のテンプレートは残してあり、二重管理になる。テンプレートを更新する場合は両方を確認する
+
+## D-003 (2026-10-15) 会話ログ・意思決定の記録を cc_space 共通ルールにする
+- **決定:** `cc_space/CLAUDE.md` に共通ルールを追加する
+  - セッション開始時に会話ログと `decisions.md` を確認する
+  - ログは `<プロジェクト>/docs/conversation_log/YYYY-MM-DD.md`(1日1ファイル)
+  - 意思決定は `docs/decisions.md`、調査記録は `docs/research/`
+  - 記録は要点中心。生ログが必要なプロジェクト(`characer` など)は固有ルールに従う
+- **理由:** 既存のルールが `works/cordection`・`works/fly_in`・`docs/` 配下の vault などプロジェクト単位でしか無く、新規プロジェクト(AI_Bot_Arena)に適用されなかったため。`~/.claude/projects/` の履歴や Discord 転送はプロジェクトフォルダ外にある
+- **代替案:** AI_Bot_Arena だけに `CLAUDE.md` を作る案。他のプロジェクトでも再発するため見送り
+
+## D-004 (2026-10-15) プロジェクトの親子孫構造
+- **決定:** ルート `AI_Bot_Arena` の下に6つの子(arena-interface, game-battlecats, game-clash, agent-loop, minecraft-world, integration)を置き、game-battlecats / game-clash / agent-loop / minecraft-world にはそれぞれ孫として `mock/` を置く。各ノードを独立した spec とし、`.kiro/steering/roadmap.md` に依存順(Wave 1〜5)で記載した
+- **理由:** ゲーム構築・Minecraftワールド・AIプレイを独立して進め、結合前にモックで単体検証できるようにするため。クラクラ型(タワーストラテジー)は独立した子としたが、戦闘エンジンの再利用のため game-battlecats に依存させた
+- **補足:** 既存の spec `ai-agent-improvement-loop` は名前を変えず agent-loop ノードの spec として使う。`arena-interface` は、全ノードの境界を固定する契約として最初に作る。`integration` は本実装の後
+- **代替案:** 3分割(ゲーム/Minecraft/AI)のみで、クラクラ型を game の中に含める案。ゲームの種類ごとに進行が異なるため、分離を選んだ
+- **状況:** 骨組み(README・brief・roadmap)のみ。コードと spec の本文は未作成
+
+## D-005 (2026-10-15) 外部プロジェクトの記録を参考資料にする
+- **決定:** `works/gamebot_hakkason_arvines`(AI bot対戦ハッカソンの参加記録)を、`docs/references/gamebot_hakkason_arvines.md` に要約し、元資料へは cc_space からの相対パスで案内する。元資料はコピーしない
+- **理由:** ボット作成→対戦→ログ分析→改善を実際に回した実績があり、改善サイクル・評価条件・ルールのずれなどの知見が使える。コピーすると二重管理になり、資格情報(APIキー)が混入する恐れがある
+- **代替案:** 元資料を `AI_Bot_Arena/docs/` にコピーする案。上記の理由で見送り
+
+## D-006 (2026-10-15) 子プロジェクト runner を追加
+- **決定:** 対戦実行基盤(sandbox・tournament・evaluator)を子 `runner` として追加する。モック(孫)は置かない。依存は arena-interface と game-battlecats-mock。Wave 3
+- **連動して変更:** ai-agent-improvement-loop が runner に依存するため Wave 3 → 4 に移動。integration も runner に依存
+- **理由:** サンドボックスは script bot の実行と agent-loop の双方に必要で、agent-loop 内に置くと依存の向きが歪むため。引き継ぎ資料の構成案(`runner/`)にも沿う
+- **代替案:** agent-loop にサンドボックスと評価、integration にトーナメントを入れる案(見送り)
+
+## D-007 (2026-10-15) P0 の実施内容
+- **v0.1:** ZIP を `game-battlecats/v0_1_import/` に展開し、基準として保持(変更しない)。検証結果は `docs/research/2026-10-15_v0_1_verification.md`。ログは生成物のため `.gitignore` に追加
+- **steering:** `.kiro/steering/` に product.md / tech.md / structure.md を作成(`roadmap.md` は既存)
+- **git:** `AI_Bot_Arena/` で `git init -b main` し、ローカルの `user.name` を GitHub のユーザー名に設定。`user.email`(noreply)はGitHubのユーザーIDが必要なため**未設定**。初回コミットと `develop` ブランチ作成は、設定後に行う
+- **理由:** 作者情報はリポジトリ単位でnoreplyに設定する方針(`CLAUDE.md`)。IDを推測で入れない
