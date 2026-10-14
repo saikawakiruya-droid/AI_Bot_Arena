@@ -369,5 +369,59 @@ class DescribeSummaryTests(unittest.TestCase):
         self.assertIn(str(r.summary["ticks"]), text)
 
 
+class HelpTextTests(unittest.TestCase):
+    """ヘルプの文章(6.1, 10.3)。"""
+
+    SECTIONS = ("操作一覧", "無効になる条件", "ルールの要点", "盤面の見方")
+
+    def test_battlecats_help(self):
+        text = m.help_text("battlecats", BC_CAT, _bc_obs())
+        for s in self.SECTIONS:
+            self.assertIn(s, text)
+        for unit, name in m.UNIT_NAMES["battlecats"].items():
+            self.assertIn(f"spawn {unit}", text)
+            self.assertIn(f"{name}を召喚({BC_CAT['units'][unit]['cost']}円)", text)
+        up = BC_CAT["upgrade_income"]
+        self.assertIn("upgrade", text)
+        self.assertIn(f"収入アップ({up['cost']}円、収入 +{up['step']}、上限 {up['cap']})", text)
+        self.assertIn("wait", text)
+        for reason in ("insufficient_money", "unit_limit", "income_cap"):
+            self.assertIn(m.REASON_TEXT[reason], text)
+        self.assertIn(str(BC_CAT["unit_limit"]), text)
+        for sym in ("S", "D", "A", "*"):
+            self.assertIn(f"{sym}=", text)
+        for word in ("help", "status", "quit"):
+            self.assertIn(word, text)
+
+    def test_clash_help(self):
+        text = m.help_text("clash", CL_CAT, _cl_obs(player=1))
+        for s in self.SECTIONS:
+            self.assertIn(s, text)
+        for b in v.BUILDABLE:
+            self.assertIn(f"build {b} <x> <y>", text)
+            self.assertIn(f"{m.BUILDING_NAMES[b]}を建設({CL_CAT['buildings'][b]['cost']}円)", text)
+        for u, name in m.UNIT_NAMES["clash"].items():
+            self.assertIn(f"train {u}", text)
+            self.assertIn(f"{name}を訓練({CL_CAT['units'][u]['train_cost']}円)", text)
+            self.assertIn(f"deploy {u} <x> <y>", text)
+        self.assertIn("upgrade <建物ID>", text)
+        self.assertIn(f"{CL_CAT['upgrade']['cost_per_level']}円×現在のレベル", text)
+        for reason in ("insufficient_money", "out_of_bounds", "occupied", "max_level", "no_trained_unit", "not_found"):
+            self.assertIn(m.REASON_TEXT[reason], text)
+        self.assertIn("x=10〜19", text)  # 後手の建設範囲(観測の陣営)
+        for sym in ("H", "T", "M", "W", "S", "A", ".", ",", "*"):
+            self.assertIn(f"{sym}=", text)
+
+    def test_costs_follow_catalog(self):
+        cat = dict(BC_CAT, units={k: dict(val, cost=val["cost"] + 7) for k, val in BC_CAT["units"].items()})
+        text = m.help_text("battlecats", cat, None)
+        self.assertIn("剣士を召喚(57円)", text)
+        cat = dict(CL_CAT, buildings=dict(CL_CAT["buildings"], wall={"hp": 60, "cost": 33}))
+        text = m.help_text("clash", cat, None)
+        self.assertIn("壁を建設(33円)", text)
+        self.assertIn("x=0〜9", text)  # 観測が無いときは両陣営の範囲
+        self.assertIn("x=10〜19", text)
+
+
 if __name__ == "__main__":
     unittest.main()

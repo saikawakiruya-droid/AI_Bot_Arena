@@ -281,3 +281,99 @@ def describe_summary(game, summary, me, stopped_by):
     lines.append("与ダメージ: " + _pair(summary.get("damage_dealt"), me))
     lines.append(f"行動数 {summary.get('action_count')}(両陣営の合計)、うち無効 {summary.get('invalid_actions')}")
     return lines
+
+
+_META_HELP = [
+    "  help(h, ?)  このヘルプを表示(判断は消費しません)",
+    "  status(s)   盤面と状態を再表示(判断は消費しません)",
+    "  quit(q)     投了(確認のあと試合を打ち切ります)",
+    "  番号でも選べます。引数を省くと1つずつ入力を促します(空行で取り消し)",
+    "  ユニット・建物は英語名・日本語名のどちらでも入力できます",
+]
+
+
+def _cmd(command, label):
+    return f"  {command:<26} {label}"
+
+
+def _battlecats_help(cat):
+    units, up = cat.get("units", {}), cat.get("upgrade_income", {})
+    lines = ["[操作一覧](コマンド  説明(コスト))"]
+    for u, name in UNIT_NAMES["battlecats"].items():
+        lines.append(_cmd(f"spawn {u}", f"{name}を召喚({_get(units, u, 'cost')}円)"))
+    lines.append(_cmd("upgrade", f"収入アップ({up.get('cost')}円、収入 +{up.get('step')}、上限 {up.get('cap')})"))
+    lines.append(_cmd("wait", "待機"))
+    lines += _META_HELP
+    lines += [
+        "[無効になる条件]",
+        f"  {REASON_TEXT['insufficient_money']}: 資金がコストより少ないとき",
+        f"  {REASON_TEXT['unit_limit']}: 自分のユニットが {cat.get('unit_limit')}体いるとき",
+        f"  {REASON_TEXT['income_cap']}: 収入がすでに {up.get('cap')} のとき",
+        f"  {REASON_TEXT['unknown_unit']}: 召喚するユニットの種類が正しくないとき",
+        "[ルールの要点]",
+        f"  {cat.get('income_every')}tickごとに収入ぶん資金が増えます(収入による増加は {cat.get('money_cap')}円まで)",
+        f"  ユニットはレーン(長さ {cat.get('lane_length')})を相手の基地へ進み、"
+        f"着いたら {cat.get('base_attack_every')}tickごとに基地を攻撃します",
+        "  ユニット同士は戦いません。相手の基地HPを0にすれば勝ち。"
+        f"最大tick({cat.get('max_ticks')})で終われば基地HPの多い方の勝ち",
+        "  ユニットの性能: " + "、".join(
+            f"{name} HP{_get(units, u, 'hp')} 速さ{_get(units, u, 'speed')} 攻撃{_get(units, u, 'base_damage')}"
+            for u, name in UNIT_NAMES["battlecats"].items()),
+        "[盤面の見方]",
+        "  左端が先手基地、右端が後手基地。大文字=あなた、小文字=相手",
+        "  S=剣士 D=盾兵 A=弓兵 *=同じ列に2体以上 .=空き",
+    ]
+    return lines
+
+
+def _clash_help(cat, obs):
+    units, blds, up = cat.get("units", {}), cat.get("buildings", {}), cat.get("upgrade", {})
+    mp, ranges = cat.get("map", {}), cat.get("build_x_range") or []
+    player = (obs or {}).get("player")
+    if player in (0, 1) and len(ranges) == 2:
+        x0, x1 = ranges[player]
+        build_range = f"x={x0}〜{x1}"
+    else:
+        build_range = "、".join(f"{label} x={r[0]}〜{r[1]}" for label, r in zip(("先手", "後手"), ranges))
+    lines = ["[操作一覧](コマンド  説明(コスト))"]
+    for b in ("tower", "mine", "wall"):
+        lines.append(_cmd(f"build {b} <x> <y>", f"{BUILDING_NAMES[b]}を建設({_get(blds, b, 'cost')}円)"))
+    lines.append(_cmd("upgrade <建物ID>", f"建物を強化({up.get('cost_per_level')}円×現在のレベル、"
+                                         f"最大レベル {up.get('max_level')})"))
+    for u, name in UNIT_NAMES["clash"].items():
+        lines.append(_cmd(f"train {u}", f"{name}を訓練({_get(units, u, 'train_cost')}円)"))
+    for u, name in UNIT_NAMES["clash"].items():
+        lines.append(_cmd(f"deploy {u} <x> <y>", f"{name}を出撃(訓練済みのユニットを1体使う)"))
+    lines.append(_cmd("wait", "待機"))
+    lines += _META_HELP
+    lines += [
+        "[無効になる条件]",
+        f"  {REASON_TEXT['insufficient_money']}: 資金がコストより少ないとき",
+        f"  {REASON_TEXT['out_of_bounds']}: 建設は自陣({build_range}、y=0〜{mp.get('height', 0) - 1})の外、"
+        f"出撃は盤面(幅{mp.get('width')}×高さ{mp.get('height')})の外のとき",
+        f"  {REASON_TEXT['occupied']}: 建物のあるマスに建てたとき",
+        f"  {REASON_TEXT['max_level']}: レベル {up.get('max_level')} の建物を強化したとき",
+        f"  {REASON_TEXT['not_found']}: 強化する建物のIDが自分の建物に無いとき",
+        f"  {REASON_TEXT['no_trained_unit']}: 訓練済みのユニットが0体で出撃したとき",
+        "[ルールの要点]",
+        f"  {cat.get('income_every')}tickごとに収入ぶん資金が増えます(上限 {cat.get('money_cap')}円)。"
+        f"鉱山1つで収入 +{cat.get('mine_income')}",
+        "  訓練したユニットを出撃させると、最寄りの敵の建物へ進んで攻撃します。ユニット同士は戦いません",
+        f"  防衛塔は射程 {_get(cat, 'tower', 'range')} の敵ユニットを {_get(cat, 'tower', 'every')}tickごとに攻撃します",
+        f"  強化すると建物のHPが +{up.get('hp_gain')}。相手のタウンホールを壊せば勝ち。"
+        f"最大tick({cat.get('max_ticks')})で終われば相手の建物を多く壊した方の勝ち",
+        "[盤面の見方]",
+        "  上の目盛りが x(十の位・一の位)、左の目盛りが y。大文字=あなた、小文字=相手",
+        "  H=タウンホール T=防衛塔 M=鉱山 W=壁 S=兵士 A=弓兵 *=重なり",
+        "  .=あなたが建設できる空きマス ,=それ以外の空きマス",
+    ]
+    return lines
+
+
+def help_text(game, cat, obs=None):
+    """ゲームのヘルプ: 操作一覧(コマンド・引数・コスト)、無効になる条件、ルールの要点、盤面の見方。
+
+    コストや範囲はカタログ(と、あれば観測の陣営)から作る。
+    """
+    lines = _clash_help(cat, obs) if game == "clash" else _battlecats_help(cat)
+    return "\n".join(lines)
