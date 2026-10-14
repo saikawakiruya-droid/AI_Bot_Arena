@@ -76,3 +76,138 @@ EVENT_TEXT = {
 def side_label(player, me):
     """陣営の呼び名: 自分なら「あなた」、そうでなければ「相手」。"""
     return "あなた" if player == me else "相手"
+
+
+# 行動の成功を表す主イベント(行動名と同じ名前のイベント)
+_MAIN_EVENTS = ("spawn", "upgrade_income", "build", "upgrade", "train", "deploy")
+
+
+def _find_building(obs, building_id):
+    for b in (obs or {}).get("my_buildings") or ():
+        if b.get("id") == building_id:
+            return b
+    return None
+
+
+def _event_fields(game, ev, me, obs=None):
+    """イベントの項目に、テンプレートで使う派生値(日本語名・陣営名など)を足したもの。"""
+    f = dict(ev)
+    units = UNIT_NAMES.get(game, {})
+    if "unit" in ev:
+        f["unit_name"] = units.get(ev["unit"], str(ev["unit"]))
+    if "building" in ev:
+        f["building_name"] = BUILDING_NAMES.get(ev["building"], str(ev["building"]))
+    elif ev.get("event") == "upgrade":
+        b = _find_building(obs, ev.get("id"))
+        f["building_name"] = BUILDING_NAMES.get(b.get("type"), "建物") if b else "建物"
+    if "target_player" in ev:
+        f["target_side"] = side_label(ev["target_player"], me)
+    elif ev.get("event") == "destroyed" and "player" in ev:
+        f["target_side"] = side_label(1 - ev["player"], me)
+    if "target" in ev:
+        f["target_name"] = units.get(ev["target"], str(ev["target"]))
+    if "reason" in ev:
+        f["reason_text"] = REASON_TEXT.get(ev["reason"], str(ev["reason"]))
+    if ev.get("event") == "match_end":
+        w = ev.get("winner")
+        f["winner_text"] = "引き分け" if w is None else f"{side_label(w, me)}の勝ち"
+    f.setdefault("count", 1)
+    return f
+
+
+def _format_event(game, ev, me, obs=None):
+    tpl = EVENT_TEXT.get(game, {}).get(ev.get("event"))
+    if tpl is None:
+        return f"出来事: {ev.get('event')}"
+    try:
+        return tpl.format(**_event_fields(game, ev, me, obs))
+    except (KeyError, IndexError, ValueError):
+        return f"出来事: {ev.get('event')}"
+
+
+def _get(d, *keys):
+    """入れ子の辞書から値を取る。途中で欠けていれば None。"""
+    for k in keys:
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def _needed_money(game, action, obs, cat):
+    name = action.get("action")
+    if game == "battlecats":
+        if name == "spawn":
+            return _get(cat, "units", action.get("unit"), "cost")
+        if name == "upgrade_income":
+            return _get(cat, "upgrade_income", "cost")
+    else:
+        if name == "build":
+            return _get(cat, "buildings", action.get("building"), "cost")
+        if name == "train":
+            return _get(cat, "units", action.get("unit"), "train_cost")
+        if name == "upgrade":
+            b = _find_building(obs, action.get("building_id"))
+            per = _get(cat, "upgrade", "cost_per_level")
+            if b is not None and isinstance(b.get("level"), int) and per is not None:
+                return b["level"] * per
+    return None
+
+
+def _reason_detail(game, reason, action, obs, cat, money):
+    """無効理由の補足(値が得られなければ空文字)。"""
+    action = action if isinstance(action, dict) else {}
+    vals = None
+    if reason == "insufficient_money":
+        need = _needed_money(game, action, obs, cat)
+        if need is not None and money is not None:
+            vals = {"need": need, "have": money}
+    elif reason == "unit_limit":
+        limit = _get(cat, "unit_limit")
+        vals = None if limit is None else {"limit": limit}
+    elif reason == "income_cap":
+        cap = _get(cat, "upgrade_income", "cap")
+        vals = None if cap is None else {"cap": cap}
+    elif reason == "max_level":
+        mx = _get(cat, "upgrade", "max_level")
+        vals = None if mx is None else {"max_level": mx}
+    elif reason == "out_of_bounds":
+        w, h = _get(cat, "map", "width"), _get(cat, "map", "height")
+        if w is None or h is None:
+            return ""
+        board = {"width": w, "height": h, "xmax": w - 1, "ymax": h - 1}
+        ranges = _get(cat, "build_x_range")
+        player = (obs or {}).get("player")
+        if action.get("action") == "build" and ranges and player in (0, 1):
+            x0, x1 = ranges[player]
+            return REASON_DETAIL["out_of_bounds"].format(x0=x0, x1=x1, **board)
+        return BOARD_DETAIL.format(**board)
+    if vals is None:
+        return ""
+    return REASON_DETAIL[reason].format(**vals)
+
+
+def describe_invalid(game, reason, action, obs, cat, money):
+    """エンジンが無効と判定した行動の説明。役立つ値(必要額と所持額、上限、範囲)が得られれば含める。"""
+    name = action.get("action") if isinstance(action, dict) else None
+    verb = ACTION_TEXT.get(game, {}).get(name)
+    head = f"{verb}できませんでした" if verb else "行動は無効でした"
+    text = REASON_TEXT.get(reason, f"無効な行動です({reason})")
+    return f"{head}: {text}{_reason_detail(game, reason, action, obs, cat, money)}"
+
+
+def describe_result(game, result, obs, cat):
+    """自分の行動の結果の文章。成功なら何が起きたかと「資金 a→b」、無効なら理由、待機なら「待機しました」。"""
+    action = result.get("action") or {}
+    if not result.get("valid"):
+        return describe_invalid(game, result.get("reason"), action, obs, cat, result.get("money_before"))
+    name = action.get("action")
+    if name == "wait":
+        return "待機しました"
+    me = result.get("player", (obs or {}).get("player"))
+    main = next((ev for ev in result.get("events") or () if ev.get("event") == name and name in _MAIN_EVENTS), None)
+    if main is not None:
+        what = _format_event(game, main, me, obs)
+    else:
+        what = f"{ACTION_TEXT.get(game, {}).get(name, name)}しました"
+    return f"{what}。資金 {result.get('money_before')}→{result.get('money_after')}"
