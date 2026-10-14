@@ -1,6 +1,6 @@
 # にゃんこ型の実例の入力スクリプト(1行に1入力。空行と # で始まる行は読み飛ばす)
 # 再生成(リポジトリのルートで):
-#   python play-console/play.py battlecats --scenario decisive --autopilot threshold --script play-console/examples/battlecats_input.txt --transcript play-console/examples/battlecats_transcript.txt
+#   python play-console/play.py battlecats --scenario basic --max-ticks 200 --autopilot threshold --script play-console/examples/battlecats_input.txt --transcript play-console/examples/battlecats_transcript.txt
 
 # --- tick 0: 判断を消費しない入力 ---
 # ヘルプ(操作一覧・無効になる条件・ルールの要点・盤面の見方)
@@ -43,4 +43,28 @@ wait
 # --- tick 75: 番号で選ぶ(1 = 剣士を召喚) ---
 1
 
-# スクリプトはここまで。以降は自動操縦(threshold)が決着まで進める
+# --- tick 80〜170: 収入アップ(200円)が買えるまで待機 ---
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+
+# --- tick 175: 収入アップ(200円、成功。収入 10→15) ---
+upgrade
+
+# スクリプトはここまで。以降は自動操縦(threshold)が最大tickまで進める

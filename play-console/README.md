@@ -77,15 +77,15 @@ python play-console/play.py clash --script my_input.txt --autopilot script --tra
 弓兵を召喚しました(ID 2)。資金 160→10
 [前回からの出来事]
   相手: 剣士を召喚しました(ID 3)
-==== tick 10 / 400 ・ あなた: 先手 ====
+==== tick 10 / 200 ・ あなた: 先手 ====
 [盤面] 左端=先手基地(あなた) 右端=後手基地(相手)
-|........A................................sd.......|
+|........A.................................*.......|
 0                                                100
 凡例: 大文字=あなた 小文字=相手 S=剣士 D=盾兵 A=弓兵 *=2体以上 .=空き
-[状態] 資金 20円 収入 10/5tick 基地HP あなた 120 / 相手 120
+[状態] 資金 20円 収入 10/5tick 基地HP あなた 1000 / 相手 1000
 [ユニット]
   あなた: 弓兵#2 HP65 位置17
-  相手: 盾兵#1 HP220 位置85, 剣士#3 HP90 位置83
+  相手: 盾兵#1 HP220 位置85, 剣士#3 HP90 位置85
 [操作]
   1) 剣士を召喚(50円)  spawn swordsman
   2) 盾兵を召喚(100円)  spawn shield
@@ -184,15 +184,15 @@ python play-console/play.py clash --script my_input.txt --autopilot script --tra
 
 | ファイル | 内容 |
 |---|---|
-| [examples/battlecats_input.txt](examples/battlecats_input.txt) | にゃんこ型の入力: ヘルプ、状態表示、知らないコマンド・ユニット、3種の召喚、収入アップと召喚の資金不足、待機(英語・日本語・番号)、引数の促し、番号での選択 |
-| [examples/battlecats_transcript.txt](examples/battlecats_transcript.txt) | 上の入力のプレイ記録(decisive シナリオで決着まで) |
+| [examples/battlecats_input.txt](examples/battlecats_input.txt) | にゃんこ型の入力: ヘルプ、状態表示、知らないコマンド・ユニット、3種の召喚、収入アップ(資金不足の無効と成功)、召喚の資金不足、待機(英語・日本語・番号)、引数の促し、番号での選択 |
+| [examples/battlecats_transcript.txt](examples/battlecats_transcript.txt) | 上の入力のプレイ記録(basic シナリオ・最大tick 200。基地の破壊で決着) |
 | [examples/clash_input.txt](examples/clash_input.txt) | クラクラ型の入力: ヘルプ、状態表示、知らないコマンド・建物、3種の建設、範囲外・占有・訓練なしの出撃・相手の建物の強化の無効、2種の訓練と出撃、強化、引数の促し、待機 |
 | [examples/clash_transcript.txt](examples/clash_transcript.txt) | 上の入力のプレイ記録(最大tick 100、タウンホールの破壊で決着) |
 
 再生成するには、リポジトリのルートで次を実行する(`tests/play-console/test_examples.py` が同じコマンドで再生成して一致を確かめる)。
 
 ```
-python play-console/play.py battlecats --scenario decisive --autopilot threshold --script play-console/examples/battlecats_input.txt --transcript play-console/examples/battlecats_transcript.txt
+python play-console/play.py battlecats --scenario basic --max-ticks 200 --autopilot threshold --script play-console/examples/battlecats_input.txt --transcript play-console/examples/battlecats_transcript.txt
 python play-console/play.py clash --max-ticks 100 --autopilot script --script play-console/examples/clash_input.txt --transcript play-console/examples/clash_transcript.txt
 ```
 

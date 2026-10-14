@@ -16,7 +16,7 @@ EXAMPLES_DIR = helpers.CONSOLE_DIR / "examples"
 
 # リポジトリのルートで実行する再生成コマンド(README と同じ文字列)
 EXAMPLE_COMMANDS = {
-    "battlecats": "python play-console/play.py battlecats --scenario decisive --autopilot threshold "
+    "battlecats": "python play-console/play.py battlecats --scenario basic --max-ticks 200 --autopilot threshold "
                   "--script play-console/examples/battlecats_input.txt "
                   "--transcript play-console/examples/battlecats_transcript.txt",
     "clash": "python play-console/play.py clash --max-ticks 100 --autopilot script "
@@ -29,6 +29,7 @@ REQUIRED_TEXT = {
     "battlecats": [
         "剣士を召喚しました", "盾兵を召喚しました", "弓兵を召喚しました",     # 各ユニットの召喚(成功)
         "収入アップできませんでした: 資金が足りません(必要 200円",           # 収入アップ(無効)
+        "収入を上げました(収入 15)。資金 200→0",                         # 収入アップ(成功)
         "召喚できませんでした: 資金が足りません(必要 50円",                 # 召喚(無効)
         "待機しました",
         "ユニットの種類(候補: ",                                           # 引数の促し
