@@ -160,7 +160,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_examples.py"` がにゃんこ型について成功する
   - _Requirements: 11.2, 11.3, 11.4_
 
-- [ ] 5.3 クラクラ型の実例(入力スクリプトとプレイ記録)を作る
+- [x] 5.3 クラクラ型の実例(入力スクリプトとプレイ記録)を作る
   - 5.2 と同じテストをクラクラ型に加える
   - 入力スクリプトには、鉱山の建設、自陣の外への建設(範囲外)、建物のある座標への建設(占有)、訓練、訓練なしの出撃(訓練済みユニットなし)、出撃、強化、引数を促される入力を含め、最大tickを短くして試合結果まで流す
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_examples.py"` が両ゲームについて成功する

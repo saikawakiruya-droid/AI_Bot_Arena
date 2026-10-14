@@ -19,6 +19,9 @@ EXAMPLE_COMMANDS = {
     "battlecats": "python play-console/play.py battlecats --scenario decisive --autopilot threshold "
                   "--script play-console/examples/battlecats_input.txt "
                   "--transcript play-console/examples/battlecats_transcript.txt",
+    "clash": "python play-console/play.py clash --max-ticks 100 --autopilot script "
+             "--script play-console/examples/clash_input.txt "
+             "--transcript play-console/examples/clash_transcript.txt",
 }
 
 # 実例の入力が使うべき操作と、プレイ記録に出るべき文
@@ -29,6 +32,20 @@ REQUIRED_TEXT = {
         "召喚できませんでした: 資金が足りません(必要 50円",                 # 召喚(無効)
         "待機しました",
         "ユニットの種類(候補: ",                                           # 引数の促し
+    ],
+    "clash": [
+        "鉱山を建てました", "防衛塔を建てました", "壁を建てました",          # 各建物の建設(成功)
+        "鉱山(ID 3)を強化しました(レベル 2)",                                            # 強化(成功)
+        "兵士を訓練しました", "弓兵を訓練しました",                          # 各ユニットの訓練
+        "兵士を出撃させました", "弓兵を出撃させました",                      # 各ユニットの出撃
+        "待機しました",
+        "建設できませんでした: 範囲の外です(建設できる範囲は x=0〜9",      # 範囲外
+        "建設できませんでした: そのマスにはすでに建物があります",            # 占有
+        "出撃できませんでした: 訓練済みのユニットがありません",              # 訓練なしの出撃
+        "強化できませんでした: 指定した建物が見つかりません",                # 相手の建物の強化
+        "入力エラー: 「xyz」は知らないコマンドです",
+        "x座標(0〜19)> 9\ny座標(0〜11)> 4",                               # 引数の促し
+        "強化する建物のID(あなたの建物: ",
     ],
 }
 
@@ -69,7 +86,7 @@ class ExampleTests(unittest.TestCase):
                 self.assertRegex(text, r"しました(\(.*\))?。資金 \d+→\d+")     # 成功と資金の変化
                 self.assertRegex(text, r"できませんでした: ")                  # 無効とその理由
                 self.assertGreaterEqual(len(set(re.findall(r"\n(\S+できませんでした: [^(]+)", text))), 2)
-                self.assertIn("入力エラー: 「fly」は知らないコマンドです", text)  # 知らないコマンド
+                self.assertRegex(text, r"入力エラー: 「\w+」は知らないコマンドです")  # 知らないコマンド
                 self.assertIn("> 番号かコマンドを入力: help\n[操作一覧]", text)
                 self.assertIn("> 番号かコマンドを入力: status\n==== tick 0 ", text)
                 self.assertRegex(text, r"\[前回からの出来事\]\n  相手: ")      # イベント要約
