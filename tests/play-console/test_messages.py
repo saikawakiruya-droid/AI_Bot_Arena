@@ -242,5 +242,132 @@ class DescribeResultTests(unittest.TestCase):
         self.assertIn("所持 110円", got[1])  # tick 5 の収入 +10 の後
 
 
+def _ev(kind, tick=0, **kw):
+    return {"tick": tick, "event": kind, **kw}
+
+
+class SummarizeEventsTests(unittest.TestCase):
+    """前回からの出来事の要約(5.1〜5.5)。"""
+
+    def test_empty(self):
+        self.assertEqual(m.summarize_events("battlecats", [], 0), ["(前回の判断から、出来事はありません)"])
+        self.assertIn("出来事はありません", m.summarize_events("clash", [], 1)[0])
+
+    def test_sides_are_distinguished(self):
+        events = [_ev("spawn", player=1, unit="shield", id=4), _ev("spawn", player=0, unit="swordsman", id=5)]
+        self.assertEqual(m.summarize_events("battlecats", events, 0),
+                         ["相手: 盾兵を召喚しました(ID 4)", "あなた: 剣士を召喚しました(ID 5)"])
+        self.assertEqual(m.summarize_events("battlecats", events, 1),
+                         ["あなた: 盾兵を召喚しました(ID 4)", "相手: 剣士を召喚しました(ID 5)"])
+
+    def test_base_hits_are_aggregated(self):
+        events = [_ev("base_hit", tick=t, player=0, target_player=1, damage=10, hp=hp)
+                  for t, hp in ((5, 110), (10, 100), (15, 90))]
+        events.append(_ev("base_hit", tick=15, player=1, target_player=0, damage=6, hp=994))
+        lines = m.summarize_events("battlecats", events, 0)
+        self.assertEqual(lines, ["あなた: 相手の基地を攻撃 3回、合計 30 ダメージ(相手の基地HP 90)",
+                                 "相手: あなたの基地を攻撃 1回、合計 6 ダメージ(あなたの基地HP 994)"])
+
+    def test_building_hits_are_aggregated(self):
+        events = [_ev("hit", player=1, target_player=0, damage=4, target_id=1),
+                  _ev("hit", player=1, target_player=0, damage=3, target_id=1),
+                  _ev("hit", player=0, target_player=1, damage=8, target_id=7)]
+        lines = m.summarize_events("clash", events, 0)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("相手: ", lines[0])
+        self.assertIn("2回", lines[0])
+        self.assertIn("合計 7 ダメージ", lines[0])
+        self.assertIn("あなた: ", lines[1])
+        self.assertIn("合計 8 ダメージ", lines[1])
+
+    def test_repeated_sentences_are_counted(self):
+        events = [_ev("train", player=0, unit="soldier"), _ev("train", player=0, unit="soldier"),
+                  _ev("death", player=1, unit="archer")]
+        self.assertEqual(m.summarize_events("clash", events, 0),
+                         ["あなた: 兵士を訓練しました ×2", "相手: 弓兵が倒されました"])
+
+    def test_opponent_invalid_action_with_reason(self):
+        events = [_ev("invalid_action", player=1, reason="insufficient_money")]
+        lines = m.summarize_events("battlecats", events, 0)
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("相手: "))
+        self.assertIn("無効", lines[0])
+        self.assertIn("資金が足りません", lines[0])
+
+    def test_every_event_kind_can_be_summarized(self):
+        samples = {"player": 1, "target_player": 0, "unit": None, "target": None, "id": 3, "damage": 5,
+                   "hp": 50, "income": 15, "building": "tower", "x": 1, "y": 2, "level": 2, "target_id": 1,
+                   "reason": "occupied", "error": "ValueError: x", "winner": 0, "ticks": 300}
+        for game in v.GAMES:
+            unit = v.UNITS[game][0]
+            for kind, fields in {**v.EVENTS[game], **v.COMMON_EVENTS}.items():
+                ev = _ev(kind, **{k: (unit if samples[k] is None else samples[k]) for k in fields})
+                self.assertEqual(v.validate_event(ev, game), [], (game, kind))
+                lines = m.summarize_events(game, [ev], 0)
+                self.assertEqual(len(lines), 1, (game, kind))
+                self.assertNotIn("{", lines[0])
+                self.assertNotIn("出来事: ", lines[0], (game, kind))
+
+    def test_real_match_events(self):
+        r = battlecats_mock.run_match(
+            [_Wait({"action": "spawn", "unit": "swordsman"}), _Wait({"action": "spawn", "unit": "archer"})],
+            battlecats_mock.Scenario("t", max_ticks=120, base_hp=100))
+        lines = m.summarize_events("battlecats", r.events, 0)
+        self.assertTrue(any("相手の基地を攻撃" in s for s in lines), lines)
+        self.assertTrue(any(s.startswith("相手: 無効な行動") for s in lines), lines)
+
+
+class _Wait:
+    def __init__(self, action):
+        self.action = action
+
+    def decide(self, obs):
+        return self.action
+
+
+BC_SUMMARY = {"schema_version": "x", "game": "battlecats", "winner": 0, "ticks": 245, "seed": 1,
+              "base_hp": [870, 0], "money": [120, 340], "action_count": 98, "invalid_actions": 7,
+              "invalid_action_rate": 0.0714, "damage_dealt": [1000, 130]}
+CL_SUMMARY = {"schema_version": "x", "game": "clash", "winner": None, "ticks": 300, "seed": 1,
+              "destruction_pct": [12, 12], "money": [55, 80], "action_count": 120, "invalid_actions": 3,
+              "invalid_action_rate": 0.025, "damage_dealt": [200, 210]}
+
+
+class DescribeSummaryTests(unittest.TestCase):
+    """試合結果の文章化(7.1, 7.2)。"""
+
+    def test_win_lose_from_human_side(self):
+        win = "\n".join(m.describe_summary("battlecats", BC_SUMMARY, 0, None))
+        lose = "\n".join(m.describe_summary("battlecats", BC_SUMMARY, 1, None))
+        self.assertIn("あなたの勝ち", win)
+        self.assertIn("あなたの負け", lose)
+        draw = "\n".join(m.describe_summary("clash", CL_SUMMARY, 0, None))
+        self.assertIn("引き分け", draw)
+
+    def test_battlecats_fields(self):
+        text = "\n".join(m.describe_summary("battlecats", BC_SUMMARY, 1, None))
+        for part in ("245", "基地HP", "あなた 0", "相手 870", "資金", "あなた 340", "相手 120",
+                     "与ダメージ", "あなた 130", "相手 1000", "行動数 98", "無効 7"):
+            self.assertIn(part, text)
+        self.assertNotIn("投了", text)
+
+    def test_clash_fields(self):
+        text = "\n".join(m.describe_summary("clash", CL_SUMMARY, 0, None))
+        for part in ("300", "破壊率", "12%", "資金", "あなた 55", "相手 80", "与ダメージ", "あなた 200",
+                     "相手 210", "行動数 120", "無効 3"):
+            self.assertIn(part, text)
+
+    def test_resigned(self):
+        text = "\n".join(m.describe_summary("battlecats", BC_SUMMARY, 0, 0))
+        self.assertIn("投了", text)
+        self.assertIn("行動数 98", text)  # 打ち切った時点の集計も出す
+
+    def test_real_match_summary(self):
+        r = clash_mock.run_match([_Wait({"action": "wait"}), _Wait({"action": "wait"})], "short")
+        text = "\n".join(m.describe_summary("clash", r.summary, 0, r.stopped_by))
+        self.assertIn("引き分け", text)
+        self.assertIn(str(r.summary["ticks"]), text)
+
+
 if __name__ == "__main__":
     unittest.main()

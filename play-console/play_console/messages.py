@@ -211,3 +211,73 @@ def describe_result(game, result, obs, cat):
     else:
         what = f"{ACTION_TEXT.get(game, {}).get(name, name)}しました"
     return f"{what}。資金 {result.get('money_before')}→{result.get('money_after')}"
+
+
+NO_EVENTS = "(前回の判断から、出来事はありません)"
+_AGGREGATED = ("hit", "base_hit")
+
+
+def summarize_events(game, events, me):
+    """イベントを陣営(あなた/相手)ごとにまとめた要約の行。
+
+    hit / base_hit は件数と合計ダメージ(base_hit は最後の基地HPも)にまとめ、
+    それ以外は同じ文の繰り返しを「×n」にまとめる。並びは最初に起きた順。
+    """
+    groups = {}  # key -> [prefix, fields or text, count]
+    for ev in events:
+        kind = ev.get("event")
+        prefix = f"{side_label(ev['player'], me)}: " if "player" in ev else ""
+        if kind in _AGGREGATED:
+            key = (prefix, kind, ev.get("target_player"))
+            g = groups.get(key)
+            if g is None:
+                groups[key] = [prefix, _event_fields(game, ev, me), 1]
+            else:
+                g[1]["damage"] = g[1].get("damage", 0) + ev.get("damage", 0)
+                if "hp" in ev:
+                    g[1]["hp"] = ev["hp"]
+                g[2] += 1
+        else:
+            text = _format_event(game, ev, me)
+            key = (prefix, text)
+            if key in groups:
+                groups[key][2] += 1
+            else:
+                groups[key] = [prefix, text, 1]
+    if not groups:
+        return [NO_EVENTS]
+    lines = []
+    for prefix, body, count in groups.values():
+        if isinstance(body, dict):
+            body["count"] = count
+            text = EVENT_TEXT[game][body["event"]].format(**body)
+        else:
+            text = body + (f" ×{count}" if count > 1 else "")
+        lines.append(prefix + text)
+    return lines
+
+
+def _pair(values, me, fmt="{}"):
+    """[先手の値, 後手の値] を「あなた x / 相手 y」にする。"""
+    if not isinstance(values, (list, tuple)) or len(values) != 2:
+        return "不明"
+    return f"あなた {fmt.format(values[me])} / 相手 {fmt.format(values[1 - me])}"
+
+
+def describe_summary(game, summary, me, stopped_by):
+    """試合結果の行(人間の陣営 me から見た勝敗と、エンジンの集計)。投了で打ち切った場合はその旨も含む。"""
+    lines = []
+    if stopped_by is not None:
+        who = "あなた" if stopped_by == me else "相手"
+        lines.append(f"{who}が投了したため、試合を打ち切りました(打ち切った時点の集計)")
+    w = summary.get("winner")
+    verdict = "引き分け" if w is None else ("あなたの勝ち" if w == me else "あなたの負け")
+    lines.append(f"結果: {verdict}(終了 tick {summary.get('ticks')})")
+    if game == "clash":
+        lines.append("建物の破壊率(壊された割合): " + _pair(summary.get("destruction_pct"), me, "{}%"))
+    else:
+        lines.append("基地HP: " + _pair(summary.get("base_hp"), me))
+    lines.append("資金: " + _pair(summary.get("money"), me, "{}円"))
+    lines.append("与ダメージ: " + _pair(summary.get("damage_dealt"), me))
+    lines.append(f"行動数 {summary.get('action_count')}(両陣営の合計)、うち無効 {summary.get('invalid_actions')}")
+    return lines
