@@ -41,7 +41,7 @@
   - _Depends: 1.4_
 
 - [ ] 2. コンソールの土台
-- [ ] 2.1 パッケージの骨組み、パス設定、起動口、テスト置き場を作る
+- [x] 2.1 パッケージの骨組み、パス設定、起動口、テスト置き場を作る
   - 先に、テスト共通部品(ノードのフォルダと `play-console` を sys.path に足す)を作り、パッケージを import すると契約・両モック・ダミーエージェントが import できることを確かめるテスト(test_bootstrap.py)を書く
   - リポジトリのルートを探してノードのフォルダを sys.path に足す処理(重複なし)、`python -m play_console` の入口、`play-console` 直下の起動スクリプトを作る
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_*.py"` が成功し、`python play-console/play.py --help` が使い方を表示して終了コード0で終わる

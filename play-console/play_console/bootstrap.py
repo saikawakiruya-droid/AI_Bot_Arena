@@ -1,0 +1,24 @@
+"""リポジトリのルートを探し、契約・モック・ダミーエージェントのフォルダを sys.path に足す。"""
+import pathlib
+import sys
+
+NODE_DIRS = ("arena-interface", "game-battlecats/mock", "game-clash/mock", "agent-loop/mock")
+
+
+def find_root():
+    """このファイルから上へたどり、ノードのフォルダをすべて持つ最初のフォルダをルートとする。"""
+    here = pathlib.Path(__file__).resolve()
+    for cand in here.parents:
+        if all((cand / d).is_dir() for d in NODE_DIRS):
+            return cand
+    raise RuntimeError("リポジトリのルート(arena-interface などを含むフォルダ)が見つかりません")
+
+
+def add_paths():
+    """ノードのフォルダを sys.path の先頭に足す(すでにあるものは足さない)。ルートを返す。"""
+    root = find_root()
+    for d in NODE_DIRS:
+        p = str(root / d)
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    return root
