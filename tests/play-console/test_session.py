@@ -151,5 +151,46 @@ class ReplayTests(unittest.TestCase):
         self.assertIn(f"リプレイを保存できませんでした({path}): ", out)
 
 
+class PseudoPlayEndToEndTests(unittest.TestCase):
+    """疑似プレイの通し(入力スクリプト+自動操縦)。8.1, 8.2, 8.4, 8.6, 5.4"""
+
+    SCRIPTS = {
+        "battlecats": ["help", "status", "xyz", "spawn swordsman", "upgrade_income", "1", "wait"],
+        "clash": ["help", "status", "xyz", "build mine 0 0", "train soldier", "wait"],
+    }
+    AUTOPILOTS = {"battlecats": "threshold", "clash": "script"}
+
+    def test_script_then_autopilot_runs_to_the_end_for_both_games_and_sides(self):
+        for game, lines in self.SCRIPTS.items():
+            auto = self.AUTOPILOTS[game]
+            for side in (0, 1):
+                with self.subTest(game=game, side=side):
+                    code, out = _run(game, lines, autopilot=auto, side=side, max_ticks=40)
+                    self.assertEqual(code, 0)
+                    for line in lines:
+                        self.assertIn(f"> 番号かコマンドを入力: {line}\n", out)  # スクリプトの入力がエコーされる
+                    notice = f"(入力スクリプトが終わりました。以降は自動操縦({auto})で進めます)"
+                    self.assertIn(notice, out)
+                    after = out.split(notice)[1]
+                    self.assertIn("[試合結果]\n結果: ", after)
+                    self.assertIn("試合が終わりました(tick 40", after)
+                    self.assertNotIn("投了したため", after)
+
+    def test_same_conditions_give_the_same_transcript(self):
+        for game, lines in self.SCRIPTS.items():
+            with self.subTest(game=game):
+                kw = dict(autopilot=self.AUTOPILOTS[game], side=1, opponent="random", seed=3, max_ticks=40)
+                first = _run(game, lines, **kw)
+                second = _run(game, lines, **kw)
+                self.assertEqual(first, second)
+
+    def test_random_opponent_invalid_actions_appear_as_opponent_in_summary(self):
+        for game in ("battlecats", "clash"):
+            with self.subTest(game=game):
+                _, out = _run(game, autopilot="wait", opponent="random", scenario="basic", seed=1, max_ticks=80)
+                self.assertRegex(out, r"\n  相手: 無効な行動をしました\(理由: ")
+                self.assertNotRegex(out, r"\n  あなた: 無効な行動をしました")
+
+
 if __name__ == "__main__":
     unittest.main()
