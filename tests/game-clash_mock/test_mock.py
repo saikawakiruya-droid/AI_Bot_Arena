@@ -8,7 +8,7 @@ for p in ("arena-interface", "game-clash/mock", "agent-loop/mock"):
 
 from arena_interface import validate as v  # noqa: E402
 from agent_mock import AgentMock, Faults, ClashScriptPolicy, FixedPolicy, RandomPolicy  # noqa: E402
-from clash_mock import run_match, SCENARIOS  # noqa: E402
+from clash_mock import run_match, SCENARIOS, Scenario, catalog  # noqa: E402
 
 
 def scripted():
@@ -91,6 +91,113 @@ class ClashMockTests(unittest.TestCase):
         r = run_match([Rusher(), AgentMock(FixedPolicy({"action": "wait"}))], sc)
         self.assertEqual(r.summary["winner"], 0)
         self.assertEqual(r.summary["destruction_pct"][1] > 0, True)
+
+
+
+class Once:
+    """最初の判断だけ指定の行動、以降は待機するボット。"""
+    def __init__(self, action):
+        self.action = action
+
+    def decide(self, obs):
+        a, self.action = self.action, {"action": "wait"}
+        return a
+
+
+def first_result(action, player=0, money=200, **kw):
+    sc = Scenario("probe", seed=1, max_ticks=1, start_money=money, **kw)
+    bs = [Once({"action": "wait"}), Once({"action": "wait"})]
+    bs[player] = Once(action)
+    r = run_match(bs, sc)
+    return next(a for a in r.actions if a["player"] == player), r
+
+
+class CatalogTests(unittest.TestCase):
+    def test_catalog_values(self):
+        c = catalog("basic")
+        self.assertEqual(c["game"], "clash")
+        self.assertEqual(c["buildings"], {"tower": {"hp": 150, "cost": 100}, "mine": {"hp": 100, "cost": 80},
+                                          "wall": {"hp": 60, "cost": 20}})
+        self.assertEqual(c["town_hall_hp"], 300)
+        self.assertEqual(c["units"], {"soldier": {"hp": 40, "damage": 4, "range": 1, "train_cost": 30},
+                                      "archer": {"hp": 25, "damage": 3, "range": 3, "train_cost": 60}})
+        self.assertEqual(c["upgrade"], {"cost_per_level": 50, "max_level": 3, "hp_gain": 20})
+        self.assertEqual(c["mine_income"], 5)
+        self.assertEqual(c["tower"], {"damage": 8, "range": 3, "every": 2})
+        self.assertEqual(c["map"], {"width": 20, "height": 12})
+        self.assertEqual(c["build_x_range"], [[0, 9], [10, 19]])
+        self.assertEqual((c["money_cap"], c["income_every"]), (1000, 5))
+        self.assertEqual((c["max_ticks"], c["interval"]), (300, 5))
+
+    def test_catalog_follows_scenario(self):
+        c = catalog("wide")
+        self.assertEqual(c["map"], {"width": 30, "height": 16})
+        self.assertEqual(c["build_x_range"], [[0, 14], [15, 29]])
+        self.assertEqual(catalog("short")["max_ticks"], 20)
+        c = catalog(Scenario("x", width=11, max_ticks=50, interval=2))
+        self.assertEqual(c["build_x_range"], [[0, 4], [5, 10]])
+        self.assertEqual((c["max_ticks"], c["interval"]), (50, 2))
+
+    def test_build_range_boundaries_match_engine(self):
+        for name in ("basic", "wide"):
+            sc = SCENARIOS[name]
+            c = catalog(name)
+            for p, (x0, x1) in enumerate(c["build_x_range"]):
+                for x in (x0, x1):
+                    res, _ = first_result({"action": "build", "building": "mine", "x": x, "y": 1}, p,
+                                          width=sc.width, height=sc.height)
+                    self.assertTrue(res["valid"], (name, p, x, res))
+                for x in (x0 - 1, x1 + 1):
+                    res, _ = first_result({"action": "build", "building": "mine", "x": x, "y": 1}, p,
+                                          width=sc.width, height=sc.height)
+                    self.assertEqual(res["reason"], "out_of_bounds", (name, p, x))
+
+    def test_costs_match_engine_judgement(self):
+        c = catalog("basic")
+        for kind, st in c["buildings"].items():
+            act = {"action": "build", "building": kind, "x": 2, "y": 1}
+            self.assertTrue(first_result(act, money=st["cost"])[0]["valid"], kind)
+            self.assertEqual(first_result(act, money=st["cost"] - 1)[0]["reason"], "insufficient_money", kind)
+        for unit, st in c["units"].items():
+            act = {"action": "train", "unit": unit}
+            self.assertTrue(first_result(act, money=st["train_cost"])[0]["valid"], unit)
+            self.assertEqual(first_result(act, money=st["train_cost"] - 1)[0]["reason"], "insufficient_money")
+        cost = c["upgrade"]["cost_per_level"] * 1  # タウンホール(id 1)はレベル1
+        act = {"action": "upgrade", "building_id": 1}
+        res, r = first_result(act, money=cost)
+        self.assertTrue(res["valid"])
+        th = next(b for b in r.states[-1]["buildings"] if b["id"] == 1)
+        self.assertEqual(th["hp"], c["town_hall_hp"] + c["upgrade"]["hp_gain"])
+        self.assertEqual(first_result(act, money=cost - 1)[0]["reason"], "insufficient_money")
+
+    def test_upgrade_cost_per_level_and_max_level(self):
+        c = catalog("basic")
+        per, top = c["upgrade"]["cost_per_level"], c["upgrade"]["max_level"]
+        seen = []
+
+        class Upgrader:
+            def decide(self, obs):
+                seen.append(obs["money"])
+                return {"action": "upgrade", "building_id": 1}
+        start = sum(per * lv for lv in range(1, top))
+        sc = Scenario("probe", seed=1, max_ticks=11, interval=1, start_money=start)
+        r = run_match([Upgrader(), Once({"action": "wait"})], sc)
+        mine = [a for a in r.actions if a["player"] == 0]
+        self.assertEqual([a["valid"] for a in mine[:top]], [True] * (top - 1) + [False])
+        self.assertEqual(mine[top - 1]["reason"], "max_level")
+        self.assertEqual(seen[0] - seen[1], per * 1)
+        self.assertEqual(seen[1] - seen[2], per * 2)
+
+    def test_mine_income_matches_catalog(self):
+        seen = []
+
+        class Spy(Once):
+            def decide(self, obs):
+                seen.append(obs["income"])
+                return super().decide(obs)
+        sc = Scenario("probe", seed=1, max_ticks=6)
+        run_match([Spy({"action": "build", "building": "mine", "x": 2, "y": 1}), Once({"action": "wait"})], sc)
+        self.assertEqual(seen[1] - seen[0], catalog("basic")["mine_income"])
 
 
 if __name__ == "__main__":
