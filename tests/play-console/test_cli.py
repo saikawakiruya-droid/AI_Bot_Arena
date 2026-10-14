@@ -101,6 +101,18 @@ class OptionTests(unittest.TestCase):
         self.assertIn("> 番号かコマンドを入力: quit\n投了しますか? (y/n)> y\n", text)
 
 
+class InterruptTests(unittest.TestCase):
+    def test_ctrl_c_prints_short_message_and_returns_130(self):
+        class Interrupting(io.StringIO):
+            def readline(self, *a):
+                raise KeyboardInterrupt
+
+        code, out, err = _main("battlecats", stdin=Interrupting())
+        self.assertEqual(code, 130)
+        self.assertEqual(err, "中断しました。\n")
+        self.assertNotIn("Traceback", out + err)
+
+
 class InvalidOptionTests(unittest.TestCase):
     def _assert_error(self, argv, *expected):
         code, out, err = _main(*argv)

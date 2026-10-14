@@ -1,6 +1,6 @@
 """起動オプションの解釈と検証、モード(対話・疑似プレイ)の決定、試合の起動、終了コード。
 
-終了コード: 0 正常終了・投了、1 リプレイ保存の失敗、2 起動時の指定の誤り。
+終了コード: 0 正常終了・投了、1 リプレイ保存の失敗、2 起動時の指定の誤り、130 Ctrl+C による中断。
 """
 import argparse
 import sys
@@ -111,6 +111,9 @@ def main(argv=None, stdin=None, stdout=None, stderr=None):
     try:
         inp = make_input(cfg, script_lines=lines, autopilot=autopilot, stream=stdin)
         return run_session(cfg, inp, Screen(stdout, record))
+    except KeyboardInterrupt:  # Ctrl+C: トレースバックを出さずに終える
+        stderr.write("中断しました。\n")
+        return 130
     finally:
         if record is not None:
             record.close()
