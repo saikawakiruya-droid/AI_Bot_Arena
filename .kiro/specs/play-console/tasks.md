@@ -137,7 +137,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_session.py"` が成功する
   - _Requirements: 1.1, 1.2, 1.3, 1.6, 7.1, 7.2_
 
-- [ ] 4.5 リプレイの保存を作る
+- [x] 4.5 リプレイの保存を作る
   - 先に、保存先の指定でリプレイが保存され契約の検証で誤りが無いこと(投了で打ち切った試合も含む)、保存先が表示されること、対話モードで指定がないとき保存先を尋ね空欄なら保存しないこと、書けない保存先では理由が表示され結果表示は残り終了コードが1になることを確かめるテストを書く
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_session.py"` が成功する
   - _Requirements: 7.3, 7.4, 7.5_

@@ -1,10 +1,16 @@
 """Session: 1試合の実行(開始表示、人間と相手の配置、試合後の要約と結果、投了)。"""
 import io
+import os
+import tempfile
 import unittest
 
 import helpers  # noqa: F401  (sys.path の設定)
 from play_console import session
 from play_console.console_io import Screen
+from play_console.inputs import ConsoleInput
+
+from arena_interface.replay import read_jsonl
+from arena_interface.validate import validate_replay
 
 
 def _run(game, lines=None, autopilot=None, **kw):
@@ -70,6 +76,76 @@ class FullMatchTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn(session.SCRIPT_END_WAIT, out)
         self.assertIn("[試合結果]", out)
+
+
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def _path(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def test_replay_is_saved_and_valid_for_both_games(self):
+        for game, auto in (("battlecats", "threshold"), ("clash", "script")):
+            with self.subTest(game=game):
+                path = self._path(f"{game}.jsonl")
+                code, out = _run(game, autopilot=auto, max_ticks=20, replay_path=path)
+                self.assertEqual(code, 0)
+                lines = read_jsonl(path)
+                self.assertEqual(validate_replay(lines), [])
+                self.assertEqual(lines[0]["game"], game)
+                self.assertIn(f"リプレイを保存しました: {path}", out)
+                self.assertLess(out.index("[試合結果]"), out.index("リプレイを保存しました"))
+
+    def test_resigned_match_replay_is_valid(self):
+        path = self._path("resign.jsonl")
+        code, out = _run("clash", ["quit", "y"], scenario="basic", replay_path=path)
+        self.assertEqual(code, 0)
+        lines = read_jsonl(path)
+        self.assertEqual(validate_replay(lines), [])
+        self.assertEqual(lines[-1]["type"], "summary")
+
+    def _interactive(self, text, **kw):
+        cfg = session.SessionConfig(game="battlecats", scenario="short", interactive=True, **kw)
+        out = io.StringIO()
+        code = session.run_session(cfg, ConsoleInput(io.StringIO(text)), Screen(out))
+        return code, out.getvalue()
+
+    def test_interactive_asks_for_path_and_saves(self):
+        path = self._path("asked.jsonl")
+        code, out = self._interactive(f"quit\ny\n{path}\n")
+        self.assertEqual(code, 0)
+        self.assertIn(session.REPLAY_PROMPT, out)
+        self.assertEqual(validate_replay(read_jsonl(path)), [])
+        self.assertIn(f"リプレイを保存しました: {path}", out)
+
+    def test_interactive_blank_answer_does_not_save(self):
+        for text in ("quit\ny\n\n", "quit\ny\n"):  # 空欄、または入力の終端
+            with self.subTest(text=text):
+                code, out = self._interactive(text)
+                self.assertEqual(code, 0)
+                self.assertIn(session.REPLAY_PROMPT, out)
+                self.assertIn("リプレイは保存しませんでした", out)
+                self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_interactive_with_path_does_not_ask(self):
+        path = self._path("given.jsonl")
+        _, out = self._interactive("quit\ny\n", replay_path=path)
+        self.assertNotIn(session.REPLAY_PROMPT, out)
+        self.assertTrue(os.path.exists(path))
+
+    def test_pseudo_play_without_path_does_not_ask(self):
+        _, out = _run("battlecats", autopilot="wait")
+        self.assertNotIn(session.REPLAY_PROMPT, out)
+        self.assertNotIn("リプレイ", out)
+
+    def test_unwritable_path_shows_reason_keeps_result_and_returns_1(self):
+        path = os.path.join(self.tmp.name, "no_such_dir", "r.jsonl")
+        code, out = _run("battlecats", autopilot="wait", replay_path=path)
+        self.assertEqual(code, 1)
+        self.assertIn("[試合結果]\n結果: ", out)
+        self.assertIn(f"リプレイを保存できませんでした({path}): ", out)
 
 
 if __name__ == "__main__":
