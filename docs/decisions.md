@@ -46,3 +46,9 @@
 - **steering:** `.kiro/steering/` に product.md / tech.md / structure.md を作成(`roadmap.md` は既存)
 - **git:** `AI_Bot_Arena/` で `git init -b main` し、ローカルの `user.name` を GitHub のユーザー名に設定。`user.email`(noreply)はGitHubのユーザーIDが必要なため**未設定**。初回コミットと `develop` ブランチ作成は、設定後に行う
 - **理由:** 作者情報はリポジトリ単位でnoreplyに設定する方針(`CLAUDE.md`)。IDを推測で入れない
+
+## D-008 (2026-10-15) 人間プレイ用コンソール play-console と開発の進め方
+- **決定:** ゴール「各ゲームを疑似的に遊んで、ユーザー操作の内容がわかる状態」に向け、子 `play-console` を追加する(依存: arena-interface と4つのモック)。人間もボットの一種(`decide`)として差し込み、表示は観測・イベント・行動結果から作る。ゲームルールはコンソールで再計算しない
+- **進め方:** 管理エージェント(メイン)はサブエージェントの管理に専念し、spec 作成と実装は kiro 系スキル(spec-init/requirements/design/tasks、kiro-impl、kiro-review)の手順に沿ってサブエージェントに任せる。タスクは4グループに分け、GitHub Issue(#1〜#4)、作業ブランチ `feature/play_console_g<N>`、worktree(`cc_space/AI_Bot_Arena_worktrees/g<N>`)をグループごとに使う。各グループは実装 → 独立レビュー → `feature/playable_games` へマージ。`develop` へのマージはユーザーの許可を得てから
+- **GitHub:** `saikawakiruya-droid/AI_Bot_Arena` を private で作成(ユーザー承認済み)。作者情報はリポジトリ単位で noreply に設定
+- **補足:** ユーザーから示された別名 `arai-0763` は GitHub 上で見つからなかった(ユーザー本人のものとのこと)。現時点では設定に使わない

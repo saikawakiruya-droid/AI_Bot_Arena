@@ -13,6 +13,7 @@ AIエージェントが戦略ゲーム用のボットを作成・操作・改善
 | [agent-loop](agent-loop/README.md) / [mock](agent-loop/mock/README.md) | 子/孫 | AI接続・自動改善ループ |
 | [minecraft-world](minecraft-world/README.md) / [mock](minecraft-world/mock/README.md) | 子/孫 | Minecraft連携 |
 | [runner](runner/README.md) | 子 | 対戦実行基盤(サンドボックス・トーナメント・評価) |
+| [play-console](play-console/README.md) | 子 | 人間が各ゲームを遊ぶコンソール(疑似プレイ・操作ガイド) |
 | [integration](integration/README.md) | 子 | 結合・評価 |
 
 ## 参考資料
