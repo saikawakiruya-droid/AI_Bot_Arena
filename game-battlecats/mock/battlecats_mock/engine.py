@@ -49,6 +49,7 @@ class MatchResult:
     states: list
     summary: dict
     actions: list = field(default_factory=list)
+    stopped_by: int | None = None  # 中断(投了)を求めた陣営。通常終了は None
 
     def replay(self):
         return build_replay("battlecats", self.scenario.seed, self.events, self.states, self.summary,
@@ -181,24 +182,53 @@ def catalog(scenario="basic"):
 
 
 def run_match(bots, scenario="basic"):
+    """bots は decide(obs) を持つ2体。任意のフック(すべて省略可):
+    on_events(events) -- 判断の直前に、前回の通知以降のイベントを渡す
+    on_action_result(result) -- 行動の処理直後に、行動結果(tick, player, action, valid, reason,
+        money_before, money_after, events)を渡す
+    stop_requested() -- decide の直後に呼ぶ。真なら行動を処理せずに試合を打ち切る(stopped_by に記録)
+    各陣営が on_events と on_action_result で受け取るイベントを順に連結すると、イベント列の先頭部分に一致する。
+    """
     sc = _scenario(scenario)
     a = MockArena(sc)
     a.snapshot()
-    while not a.finished():
+    cursor = [0, 0]
+    stopped_by = None
+    while not a.finished() and stopped_by is None:
         if a.tick % sc.interval == 0:
             obs = [a.observe(p) for p in (0, 1)]
             for p in (0, 1):
+                bot = bots[p]
+                on_events = getattr(bot, "on_events", None)
+                if on_events is not None:
+                    on_events(a.events[cursor[p]:])
+                    cursor[p] = len(a.events)
                 try:
-                    action = bots[p].decide(obs[p])
+                    action = bot.decide(obs[p])
                 except Exception as e:  # 本物のエンジンも落とさず待機に置換する想定
                     a.log("bot_error", player=p, error=f"{type(e).__name__}: {str(e)[:200]}")
                     action = {"action": "wait"}
+                stop = getattr(bot, "stop_requested", None)
+                if stop is not None and stop():
+                    stopped_by = p
+                    break
+                n0, m0 = len(a.events), a.money[p]
                 a.act(p, action)
+                on_result = getattr(bot, "on_action_result", None)
+                if on_result is not None:
+                    rec = a.actions[-1]
+                    on_result({"tick": rec["tick"], "player": p, "action": rec["action"], "valid": rec["valid"],
+                               "reason": rec["reason"], "money_before": m0, "money_after": a.money[p],
+                               "events": a.events[n0:]})
+                    cursor[p] = len(a.events)
+            if stopped_by is not None:
+                break
         a.step()
         if a.tick % sc.state_interval == 0:
             a.snapshot()
     if a.states[-1]["tick"] != a.tick:
         a.snapshot()
     summ = a.summary()
-    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"])
-    return MatchResult(sc, a.events, a.states, summ, a.actions)
+    extra = {} if stopped_by is None else {"stopped_by": stopped_by}
+    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"], **extra)
+    return MatchResult(sc, a.events, a.states, summ, a.actions, stopped_by)

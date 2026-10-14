@@ -1,3 +1,5 @@
+import hashlib
+import json
 import pathlib
 import sys
 import unittest
@@ -7,7 +9,7 @@ for p in ("arena-interface", "game-battlecats/mock", "agent-loop/mock"):
     sys.path.insert(0, str(ROOT / p))
 
 from arena_interface import validate as v  # noqa: E402
-from agent_mock import AgentMock, Faults, ThresholdPolicy, FixedPolicy  # noqa: E402
+from agent_mock import AgentMock, Faults, ThresholdPolicy, FixedPolicy, RandomPolicy  # noqa: E402
 from battlecats_mock import run_match, SCENARIOS, Scenario, catalog  # noqa: E402
 
 
@@ -174,6 +176,126 @@ class CatalogTests(unittest.TestCase):
         sc = Scenario("probe", seed=1, max_ticks=6, start_money=c["upgrade_income"]["cost"])
         run_match([Spy({"action": "upgrade_income"}), Once({"action": "wait"})], sc)
         self.assertEqual(seen[1] - seen[0], c["upgrade_income"]["step"])
+
+
+
+def fingerprint(r):
+    return hashlib.sha256(json.dumps([r.events, r.states, r.summary, r.actions], sort_keys=True).encode()).hexdigest()
+
+
+# フック追加前のエンジンで記録した、フックなしボット同士の試合(events/states/summary/actions)の指紋
+EXPECTED_FINGERPRINTS = {
+    ("threshold", "basic"): "099dce11eef2d112e0c6799d3ae0b43fd387b0ab728d697468a1ff4ec44928fd",
+    ("threshold", "short"): "2edd6642dbc949dcad5a6eb35d0bd9d412e5987450fa566008974dbce4e4f59e",
+    ("threshold", "decisive"): "565e1f70e574e21b25a0a4477f7b3d14b8846878ac15e8e092c6b9b16d1f9184",
+    ("random", "basic"): "1fe58602671bf2db986d5cb38fdd5ed96ff86069b55a7849ad33232a212469c1",
+    ("random", "short"): "56fadf1069372d20bc16dc12012d95d7ff56104157ff8a4fe8c3aeed3b8f74fb",
+    ("random", "decisive"): "07c872dcb0f3e03a4dd983342d47f37341832e5d9b5feaeb8b24c32962565b8c",
+}
+
+
+class HookBot:
+    """フックをすべて持つテスト用ボット。stop_at 回目の判断で中断を求める。"""
+    def __init__(self, actions, stop_at=None):
+        self.actions = list(actions)
+        self.stop_at = stop_at
+        self.calls = []
+        self.received = []
+        self.decisions = 0
+
+    def on_events(self, events):
+        self.calls.append(("events", list(events)))
+        self.received += events
+
+    def decide(self, obs):
+        self.decisions += 1
+        self.calls.append(("decide", obs))
+        return self.actions.pop(0) if self.actions else {"action": "wait"}
+
+    def stop_requested(self):
+        return self.stop_at is not None and self.decisions >= self.stop_at
+
+    def on_action_result(self, result):
+        self.calls.append(("result", result))
+        self.received += result["events"]
+
+
+class HookTests(unittest.TestCase):
+    def test_bots_without_hooks_unchanged(self):
+        for (policy, name), expected in EXPECTED_FINGERPRINTS.items():
+            if policy == "threshold":
+                bs = bots()
+            else:
+                bs = [AgentMock(RandomPolicy("battlecats", 1)), AgentMock(RandomPolicy("battlecats", 2))]
+            r = run_match(bs, name)
+            self.assertEqual(fingerprint(r), expected, (policy, name))
+            self.assertIsNone(r.stopped_by)
+
+    def test_hook_order_and_action_result(self):
+        h = HookBot([{"action": "spawn", "unit": "swordsman"}, {"action": "spawn", "unit": "archer"},
+                     {"action": "upgrade_income"}])
+        r = run_match([h, AgentMock(FixedPolicy({"action": "wait"}))], "short")
+        kinds = [c[0] for c in h.calls]
+        self.assertEqual(kinds, ["events", "decide", "result"] * (len(kinds) // 3))
+        self.assertEqual(len(kinds) // 3, sum(a["player"] == 0 for a in r.actions))
+        results = [c[1] for c in h.calls if c[0] == "result"]
+        first = results[0]
+        self.assertEqual((first["tick"], first["player"], first["valid"], first["reason"]), (0, 0, True, "ok"))
+        self.assertEqual(first["action"], {"action": "spawn", "unit": "swordsman"})
+        self.assertEqual((first["money_before"], first["money_after"]), (150, 100))
+        self.assertEqual([e["event"] for e in first["events"]], ["spawn"])
+        second = results[1]  # 資金 110 で弓兵(150) → 資金不足
+        self.assertEqual((second["valid"], second["reason"]), (False, "insufficient_money"))
+        self.assertEqual(second["money_before"], second["money_after"])
+        self.assertEqual([(e["event"], e["reason"]) for e in second["events"]], [("invalid_action", "insufficient_money")])
+        for res, act in zip(results, [a for a in r.actions if a["player"] == 0]):
+            self.assertEqual((res["tick"], res["action"], res["valid"], res["reason"]),
+                             (act["tick"], act["action"], act["valid"], act["reason"]))
+
+    def test_received_events_partition_engine_events(self):
+        for name in ("short", "decisive"):
+            hs = [HookBot([{"action": "spawn", "unit": "swordsman"}] * 100),
+                  HookBot([{"action": "spawn", "unit": "shield"}, {"action": "bogus"}] * 50)]
+            r = run_match(hs, name)
+            for h in hs:
+                self.assertTrue(h.received)
+                self.assertEqual(h.received, r.events[:len(h.received)], name)
+            # 先手は最後の判断の後、後手の行動とその後の進行のイベントを未受信のまま終わる
+            self.assertLess(len(hs[0].received), len(r.events))
+
+    def test_events_hook_delivers_opponent_events_before_decide(self):
+        h = HookBot([])
+        run_match([AgentMock(FixedPolicy({"action": "spawn", "unit": "swordsman"})), h], "short")
+        first_events = h.calls[0]
+        self.assertEqual(first_events[0], "events")
+        self.assertEqual([e["event"] for e in first_events[1]], ["spawn"])
+        self.assertEqual(first_events[1][0]["player"], 0)
+
+    def test_stop_requested_ends_match(self):
+        h = HookBot([{"action": "spawn", "unit": "swordsman"}] * 10, stop_at=3)
+        opp = HookBot([])
+        r = run_match([h, opp], "basic")
+        self.assertEqual(r.stopped_by, 0)
+        self.assertEqual(sum(a["player"] == 0 for a in r.actions), 2)  # 3回目は処理されない
+        self.assertEqual(sum(a["player"] == 1 for a in r.actions), 2)  # 同じtickの後手は判断しない
+        self.assertEqual(r.summary["ticks"], 10)
+        self.assertEqual(len([c for c in h.calls if c[0] == "result"]), 2)
+        end = r.events[-1]
+        self.assertEqual((end["event"], end["stopped_by"]), ("match_end", 0))
+        self.assertEqual(r.states[-1]["tick"], r.summary["ticks"])
+        self.assertEqual(v.validate_replay(r.replay()), [])
+
+    def test_stop_by_second_player(self):
+        h = HookBot([], stop_at=1)
+        r = run_match([AgentMock(FixedPolicy({"action": "wait"})), h], "basic")
+        self.assertEqual(r.stopped_by, 1)
+        self.assertEqual([a["player"] for a in r.actions], [0])
+        self.assertEqual(r.events[-1]["stopped_by"], 1)
+        self.assertEqual(v.validate_replay(r.replay()), [])
+
+    def test_normal_match_end_has_no_stopped_by(self):
+        r = run_match(bots(), "short")
+        self.assertNotIn("stopped_by", r.events[-1])
 
 
 if __name__ == "__main__":
