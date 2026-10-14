@@ -171,7 +171,7 @@
   - 完了条件: README の実例再生成コマンドが 5.2・5.3 のテストの条件と一致し、README のコストの値がカタログと一致する(目視で確認し、`python -m unittest discover -s tests/play-console -p "test_examples.py"` が成功したまま)
   - _Requirements: 1.4, 11.1_
 
-- [ ] 5.5 テスト置き場の README を書く
+- [x] 5.5 テスト置き場の README を書く
   - `tests/play-console/README.md` に、テストの対象、ファイルごとの内容、実行方法(`python -m unittest discover -s tests/play-console -p "test_*.py"`)、プロジェクトから独立して実行できることを書く。`tests/README.md` に `tests/play-console/` を追記する
   - 完了条件: README のコマンドをそのまま実行して全件成功する
   - _Requirements: 11.5_
