@@ -230,3 +230,26 @@ def fill_arg(req, line, obs, cat):
         item = _resolve_kind(game, req.name, tokens[0], req.choices)
         return _continue(game, item, {}, tokens[1:], obs, cat)
     return _continue(game, req.item, req.filled, tokens, obs, cat)
+
+
+def format_command(game, action):
+    """行動を、入力として解釈すると同じ行動に戻るコマンド文字列にする(自動操縦用)。
+
+    契約の形式検証を通らない値(行動でない値を含む)は変換不能として None を返す。
+    """
+    if game not in _VERBS or validate_action(action, game):
+        return None
+    name = action["action"]
+    if game == "battlecats":
+        if name == "spawn":
+            return f"spawn {action['unit']}"
+        return "upgrade" if name == "upgrade_income" else "wait"
+    if name == "build":
+        return f"build {action['building']} {action['x']} {action['y']}"
+    if name == "upgrade":
+        return f"upgrade {action['building_id']}"
+    if name == "train":
+        return f"train {action['unit']}"
+    if name == "deploy":
+        return f"deploy {action['unit']} {action['x']} {action['y']}"
+    return "wait"

@@ -281,5 +281,71 @@ class ClashParseTests(_Base):
         self.assertIs(self.parse("Q"), c.Meta.QUIT)
 
 
+class _Recorder:
+    """方針を包み、受け取った観測と返した行動を記録するボット。"""
+
+    def __init__(self, policy):
+        self.policy, self.seen = policy, []
+
+    def decide(self, obs):
+        action = self.policy(obs)
+        self.seen.append((obs, action))
+        return action
+
+
+class FormatCommandTests(unittest.TestCase):
+    """自動操縦用: 行動 → コマンド文字列 → 解釈で元の行動に戻る(8.2)。"""
+
+    def _round_trip(self, game, obs, action, cat):
+        cmd = c.format_command(game, action)
+        self.assertIsInstance(cmd, str, action)
+        menu = c.build_menu(game, obs, cat)
+        self.assertEqual(c.parse_line(game, cmd, menu, obs, cat), action, cmd)
+
+    def test_all_policies_round_trip(self):
+        for game in ("battlecats", "clash"):
+            g, sc, cat = _spec(game)
+            sc = g.make_scenario(g.default_scenario, max_ticks=150)
+            for name in g.policies:
+                bots = [_Recorder(g.make_policy(name, sc, p)) for p in (0, 1)]
+                g.run_match(bots, sc)
+                for bot in bots:
+                    self.assertTrue(bot.seen, (game, name))
+                    for obs, action in bot.seen:
+                        self._round_trip(game, obs, action, cat)
+
+    def test_every_action_kind_round_trips(self):
+        g, sc, cat = _spec("battlecats")
+        obs = battlecats_obs()
+        for a in ({"action": "spawn", "unit": "swordsman"}, {"action": "spawn", "unit": "shield"},
+                  {"action": "spawn", "unit": "archer"}, {"action": "upgrade_income"}, {"action": "wait"}):
+            self._round_trip("battlecats", obs, a, cat)
+        g, sc, cat = _spec("clash")
+        obs = clash_obs()
+        for a in ({"action": "build", "building": "wall", "x": 0, "y": 11},
+                  {"action": "upgrade", "building_id": 0},
+                  {"action": "train", "unit": "archer"},
+                  {"action": "deploy", "unit": "soldier", "x": 19, "y": 0},
+                  {"action": "wait"}):
+            self._round_trip("clash", obs, a, cat)
+
+    def test_expected_strings(self):
+        self.assertEqual(c.format_command("battlecats", {"action": "spawn", "unit": "shield"}), "spawn shield")
+        self.assertEqual(c.format_command("battlecats", {"action": "upgrade_income"}), "upgrade")
+        self.assertEqual(c.format_command("clash", {"action": "build", "building": "mine", "x": 2, "y": 1}),
+                         "build mine 2 1")
+        self.assertEqual(c.format_command("clash", {"action": "upgrade", "building_id": 4}), "upgrade 4")
+        self.assertEqual(c.format_command("clash", {"action": "wait"}), "wait")
+
+    def test_unconvertible_values(self):
+        for game, value in (("battlecats", "not-an-action"), ("battlecats", None), ("battlecats", 3),
+                            ("battlecats", {"action": "dragon_breath"}), ("battlecats", {"action": "spawn"}),
+                            ("battlecats", {"action": "spawn", "unit": "soldier"}),
+                            ("clash", {"action": "build", "building": "tower", "x": "1", "y": 2}),
+                            ("clash", {"action": "deploy", "unit": "soldier", "x": True, "y": 2}),
+                            ("clash", {"action": "upgrade_income"}), ("clash", [])):
+            self.assertIsNone(c.format_command(game, value), value)
+
+
 if __name__ == "__main__":
     unittest.main()
