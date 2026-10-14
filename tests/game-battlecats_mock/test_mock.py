@@ -8,7 +8,7 @@ for p in ("arena-interface", "game-battlecats/mock", "agent-loop/mock"):
 
 from arena_interface import validate as v  # noqa: E402
 from agent_mock import AgentMock, Faults, ThresholdPolicy, FixedPolicy  # noqa: E402
-from battlecats_mock import run_match, SCENARIOS, Scenario  # noqa: E402
+from battlecats_mock import run_match, SCENARIOS, Scenario, catalog  # noqa: E402
 
 
 def bots():
@@ -110,6 +110,71 @@ class MoneyCapTests(unittest.TestCase):
         for tick, money in seen:
             self.assertGreaterEqual(money, 3000, tick)
         self.assertEqual(r.summary["money"], [3000, 3000])
+
+
+class Once:
+    """最初の判断だけ指定の行動、以降は待機するボット。"""
+    def __init__(self, action):
+        self.action = action
+
+    def decide(self, obs):
+        a, self.action = self.action, {"action": "wait"}
+        return a
+
+
+def first_result(action, money):
+    sc = Scenario("probe", seed=1, max_ticks=1, start_money=money)
+    r = run_match([Once(action), Once({"action": "wait"})], sc)
+    return r.actions[0]
+
+
+class CatalogTests(unittest.TestCase):
+    def test_catalog_values(self):
+        c = catalog("basic")
+        self.assertEqual(c["game"], "battlecats")
+        self.assertEqual(c["units"], {
+            "swordsman": {"cost": 50, "hp": 90, "speed": 2, "base_damage": 10},
+            "shield": {"cost": 100, "hp": 220, "speed": 1, "base_damage": 6},
+            "archer": {"cost": 150, "hp": 65, "speed": 2, "base_damage": 12},
+        })
+        self.assertEqual(c["unit_limit"], 30)
+        self.assertEqual(c["upgrade_income"], {"cost": 200, "step": 5, "cap": 30})
+        self.assertEqual(c["money_cap"], 1000)
+        self.assertEqual(c["income_every"], 5)
+        self.assertEqual(c["lane_length"], 100)
+        self.assertEqual(c["base_attack_every"], 5)
+        self.assertEqual((c["max_ticks"], c["interval"]), (400, 5))
+
+    def test_catalog_follows_scenario(self):
+        self.assertEqual(catalog("short")["max_ticks"], 20)
+        c = catalog(Scenario("x", max_ticks=77, interval=3))
+        self.assertEqual((c["max_ticks"], c["interval"]), (77, 3))
+
+    def test_costs_match_engine_judgement(self):
+        c = catalog("basic")
+        for unit, st in c["units"].items():
+            act = {"action": "spawn", "unit": unit}
+            ok = first_result(act, st["cost"])
+            self.assertTrue(ok["valid"], unit)
+            ng = first_result(act, st["cost"] - 1)
+            self.assertEqual((ng["valid"], ng["reason"]), (False, "insufficient_money"), unit)
+        cost = c["upgrade_income"]["cost"]
+        self.assertTrue(first_result({"action": "upgrade_income"}, cost)["valid"])
+        ng = first_result({"action": "upgrade_income"}, cost - 1)
+        self.assertEqual((ng["valid"], ng["reason"]), (False, "insufficient_money"))
+
+    def test_upgrade_income_step_matches_catalog(self):
+        seen = []
+
+        class Spy(Once):
+            def decide(self, obs):
+                seen.append(obs["income"])
+                return super().decide(obs)
+        c = catalog("basic")
+        sc = Scenario("probe", seed=1, max_ticks=6, start_money=c["upgrade_income"]["cost"])
+        run_match([Spy({"action": "upgrade_income"}), Once({"action": "wait"})], sc)
+        self.assertEqual(seen[1] - seen[0], c["upgrade_income"]["step"])
+
 
 if __name__ == "__main__":
     unittest.main()

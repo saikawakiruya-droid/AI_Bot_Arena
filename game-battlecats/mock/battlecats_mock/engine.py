@@ -19,6 +19,9 @@ INCOME_CAP = 30
 BASE_ATTACK_EVERY = 5
 MONEY_CAP = 1000    # 収入の加算で到達できる資金の上限(上限以上の資金は収入で変えない)
 INCOME_EVERY = 5    # 収入を加算する間隔(tick)
+UPGRADE_INCOME_COST = 200  # 収入アップのコスト
+UPGRADE_INCOME_STEP = 5    # 収入アップ1回の増分
+LANE_LENGTH = 100   # レーン長。先手の基地は位置 LANE_LENGTH - 1、後手の基地は位置 1
 
 
 @dataclass
@@ -97,7 +100,7 @@ class MockArena:
                 reason = "unit_limit"
             else:
                 self.money[player] -= cost
-                start = 5 if player == 0 else 95
+                start = 5 if player == 0 else LANE_LENGTH - 5
                 pos = start + (self.rng.randint(0, 2) if player == 0 else -self.rng.randint(0, 2))
                 uid = self.next_id
                 self.next_id += 1
@@ -105,13 +108,13 @@ class MockArena:
                                    "hp": STATS[action["unit"]][1]})
                 self.log("spawn", player=player, unit=action["unit"], id=uid)
         elif action["action"] == "upgrade_income":
-            if self.money[player] < 200:
+            if self.money[player] < UPGRADE_INCOME_COST:
                 reason = "insufficient_money"
             elif self.income[player] >= INCOME_CAP:
                 reason = "income_cap"
             else:
-                self.money[player] -= 200
-                self.income[player] += 5
+                self.money[player] -= UPGRADE_INCOME_COST
+                self.income[player] += UPGRADE_INCOME_STEP
                 self.log("upgrade_income", player=player, income=self.income[player])
         self.actions.append({"tick": self.tick, "player": player, "action": action, "valid": reason is None,
                              "reason": reason or "ok"})
@@ -126,10 +129,10 @@ class MockArena:
                     self.money[p] = min(MONEY_CAP, self.money[p] + self.income[p])
         for u in self.units:
             sp, dmg = STATS[u["type"]][2], STATS[u["type"]][3]
-            at_base = u["position"] >= 99 if u["owner"] == 0 else u["position"] <= 1
+            at_base = u["position"] >= LANE_LENGTH - 1 if u["owner"] == 0 else u["position"] <= 1
             if not at_base:
                 step = sp if u["owner"] == 0 else -sp
-                u["position"] = max(1, min(99, u["position"] + step))
+                u["position"] = max(1, min(LANE_LENGTH - 1, u["position"] + step))
             elif self.tick % BASE_ATTACK_EVERY == 0:
                 tgt = 1 - u["owner"]
                 real = min(dmg, self.base_hp[tgt])
@@ -155,8 +158,30 @@ class MockArena:
                 "damage_dealt": list(self.damage_dealt)}
 
 
+def _scenario(scenario):
+    return SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+
+
+def catalog(scenario="basic"):
+    """ルールの値の公開窓口。値はすべて行動の判定と同じ定数から作る。"""
+    sc = _scenario(scenario)
+    return {
+        "game": "battlecats",
+        "money_cap": MONEY_CAP,
+        "income_every": INCOME_EVERY,
+        "max_ticks": sc.max_ticks,
+        "interval": sc.interval,
+        "units": {name: {"cost": c, "hp": hp, "speed": sp, "base_damage": dmg}
+                  for name, (c, hp, sp, dmg) in STATS.items()},
+        "unit_limit": UNIT_LIMIT,
+        "upgrade_income": {"cost": UPGRADE_INCOME_COST, "step": UPGRADE_INCOME_STEP, "cap": INCOME_CAP},
+        "lane_length": LANE_LENGTH,
+        "base_attack_every": BASE_ATTACK_EVERY,
+    }
+
+
 def run_match(bots, scenario="basic"):
-    sc = SCENARIOS[scenario] if isinstance(scenario, str) else scenario
+    sc = _scenario(scenario)
     a = MockArena(sc)
     a.snapshot()
     while not a.finished():
