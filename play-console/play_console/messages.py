@@ -89,8 +89,11 @@ def _find_building(obs, building_id):
     return None
 
 
-def _event_fields(game, ev, me, obs=None):
-    """イベントの項目に、テンプレートで使う派生値(日本語名・陣営名など)を足したもの。"""
+def _event_fields(game, ev, me, obs=None, stopped_by=None):
+    """イベントの項目に、テンプレートで使う派生値(日本語名・陣営名など)を足したもの。
+
+    stopped_by が与えられた(投了で打ち切った)場合、match_end は勝敗ではなく誰が投了したかを表す。
+    """
     f = dict(ev)
     units = UNIT_NAMES.get(game, {})
     if "unit" in ev:
@@ -110,17 +113,20 @@ def _event_fields(game, ev, me, obs=None):
         f["reason_text"] = REASON_TEXT.get(ev["reason"], str(ev["reason"]))
     if ev.get("event") == "match_end":
         w = ev.get("winner")
-        f["winner_text"] = "引き分け" if w is None else f"{side_label(w, me)}の勝ち"
+        if stopped_by is not None:
+            f["winner_text"] = f"{side_label(stopped_by, me)}が投了"
+        else:
+            f["winner_text"] = "引き分け" if w is None else f"{side_label(w, me)}の勝ち"
     f.setdefault("count", 1)
     return f
 
 
-def _format_event(game, ev, me, obs=None):
+def _format_event(game, ev, me, obs=None, stopped_by=None):
     tpl = EVENT_TEXT.get(game, {}).get(ev.get("event"))
     if tpl is None:
         return f"出来事: {ev.get('event')}"
     try:
-        return tpl.format(**_event_fields(game, ev, me, obs))
+        return tpl.format(**_event_fields(game, ev, me, obs, stopped_by))
     except (KeyError, IndexError, ValueError):
         return f"出来事: {ev.get('event')}"
 
@@ -217,11 +223,12 @@ NO_EVENTS = "(前回の判断から、出来事はありません)"
 _AGGREGATED = ("hit", "base_hit")
 
 
-def summarize_events(game, events, me):
+def summarize_events(game, events, me, stopped_by=None):
     """イベントを陣営(あなた/相手)ごとにまとめた要約の行。
 
     hit / base_hit は件数と合計ダメージ(base_hit は最後の基地HPも)にまとめ、
     それ以外は同じ文の繰り返しを「×n」にまとめる。並びは最初に起きた順。
+    stopped_by(投了した陣営)が与えられれば、試合の終了は投了として表す。
     """
     groups = {}  # key -> [prefix, fields or text, count]
     for ev in events:
@@ -238,7 +245,7 @@ def summarize_events(game, events, me):
                     g[1]["hp"] = ev["hp"]
                 g[2] += 1
         else:
-            text = _format_event(game, ev, me)
+            text = _format_event(game, ev, me, stopped_by=stopped_by)
             key = (prefix, text)
             if key in groups:
                 groups[key][2] += 1

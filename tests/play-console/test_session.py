@@ -68,6 +68,9 @@ class FullMatchTests(unittest.TestCase):
                     self.assertEqual(code, 0)
                     tail = out.split("[最後の判断からの出来事]\n")[1]
                     self.assertIn("あなたが投了したため、試合を打ち切りました(打ち切った時点の集計)", tail)
+                    events = tail.split("[試合結果]")[0]
+                    self.assertIn("試合が終わりました(tick 5、あなたが投了)", events)
+                    self.assertNotIn("引き分け", events)
                     self.assertIn("結果: ", tail)
                     self.assertIn("(終了 tick 5)", tail)
 
