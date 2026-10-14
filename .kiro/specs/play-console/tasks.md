@@ -114,7 +114,7 @@
   - _Requirements: 6.4, 8.1, 8.3, 8.4, 8.7_
   - _Depends: 3.6, 3.8_
 
-- [ ] 4. 人間プレイと試合の実行
+- [x] 4. 人間プレイと試合の実行
 - [x] 4.1 人間ボットの判断ループを作る(HumanBot)
   - 先に、スクリプト入力で人間ボットを実際のモックエンジンに差し込み、各判断で要約・盤面・状態・操作一覧が表示されること、ヘルプ・状態表示・誤入力・引数の取り消しが判断を消費しないこと(エンジンの行動記録の件数で確認)、確定した行動が1判断に1つだけ渡ることを確かめるテストを書く
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_human.py"` が成功する
@@ -142,7 +142,7 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_session.py"` が成功する
   - _Requirements: 7.3, 7.4, 7.5_
 
-- [ ] 4.6 起動オプションとモード切り替えを作る(Cli)
+- [x] 4.6 起動オプションとモード切り替えを作る(Cli)
   - 先に、ゲーム名・陣営・シナリオ・シード・最大tick・相手・入力スクリプト・自動操縦・プレイ記録・リプレイの各オプションが反映されること、入力スクリプトか自動操縦があれば疑似プレイになり入力待ちで止まらないこと、不正なゲーム名・シナリオ名・方針名・陣営・読めないスクリプトで選べる値の一覧が日本語で出て終了コード2になること、プレイ記録ファイルが UTF-8 で画面出力と同一になることを確かめるテストを書く
   - 起動直後に標準出力の文字コードを設定する
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_cli.py"` が成功し、`python play-console/play.py battlecats --autopilot threshold --scenario short` が最後まで進んで結果を表示する
