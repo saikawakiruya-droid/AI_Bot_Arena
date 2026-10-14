@@ -1,3 +1,5 @@
+import hashlib
+import json
 import pathlib
 import sys
 import unittest
@@ -198,6 +200,129 @@ class CatalogTests(unittest.TestCase):
         sc = Scenario("probe", seed=1, max_ticks=6)
         run_match([Spy({"action": "build", "building": "mine", "x": 2, "y": 1}), Once({"action": "wait"})], sc)
         self.assertEqual(seen[1] - seen[0], catalog("basic")["mine_income"])
+
+
+
+def fingerprint(r):
+    return hashlib.sha256(json.dumps([r.events, r.states, r.summary, r.actions], sort_keys=True).encode()).hexdigest()
+
+
+# フック追加前のエンジンで記録した、フックなしボット同士の試合(events/states/summary/actions)の指紋
+EXPECTED_FINGERPRINTS = {
+    ("script", "basic"): "ad8c96617a392a31c6db7a239ea916a9fc25740197c210957b1520046bae7aa5",
+    ("script", "short"): "c8460fbe9f41378a5bd0a710465d5c81ea3bc2613d8f276845ee105318e79ae5",
+    ("script", "wide"): "6bdd7d652a552707a4c7167bbd969e95d9a18784038b1ff9b5ea90d06693a3a9",
+    ("random", "basic"): "b0d8cf068a993951ef971dfea7e43e194fe113019a603a9e4000ce19d655e34d",
+    ("random", "short"): "3eb702a2d8dfac5e8753fe548f029b165d02ef1b9da18578a2e26177a365fa87",
+    ("random", "wide"): "831d3a0e4ce3f115edab20f1f7b6543f65f56f7ad33b82dfd7cd2dc6386a10f9",
+}
+
+
+class HookBot:
+    """フックをすべて持つテスト用ボット。stop_at 回目の判断で中断を求める。"""
+    def __init__(self, actions, stop_at=None):
+        self.actions = list(actions)
+        self.stop_at = stop_at
+        self.calls = []
+        self.received = []
+        self.decisions = 0
+
+    def on_events(self, events):
+        self.calls.append(("events", list(events)))
+        self.received += events
+
+    def decide(self, obs):
+        self.decisions += 1
+        self.calls.append(("decide", obs))
+        return self.actions.pop(0) if self.actions else {"action": "wait"}
+
+    def stop_requested(self):
+        return self.stop_at is not None and self.decisions >= self.stop_at
+
+    def on_action_result(self, result):
+        self.calls.append(("result", result))
+        self.received += result["events"]
+
+
+class HookTests(unittest.TestCase):
+    def test_bots_without_hooks_unchanged(self):
+        for (policy, name), expected in EXPECTED_FINGERPRINTS.items():
+            if policy == "script":
+                bs = scripted()
+            else:
+                bs = [AgentMock(RandomPolicy("clash", 1)), AgentMock(RandomPolicy("clash", 2))]
+            r = run_match(bs, name)
+            self.assertEqual(fingerprint(r), expected, (policy, name))
+            self.assertIsNone(r.stopped_by)
+
+    def test_hook_order_and_action_result(self):
+        h = HookBot([{"action": "train", "unit": "soldier"},
+                     {"action": "build", "building": "tower", "x": 18, "y": 1},
+                     {"action": "build", "building": "mine", "x": 2, "y": 1}])
+        r = run_match([h, AgentMock(FixedPolicy({"action": "wait"}))], "short")
+        kinds = [c[0] for c in h.calls]
+        self.assertEqual(kinds, ["events", "decide", "result"] * (len(kinds) // 3))
+        self.assertEqual(len(kinds) // 3, sum(a["player"] == 0 for a in r.actions))
+        results = [c[1] for c in h.calls if c[0] == "result"]
+        first = results[0]
+        self.assertEqual((first["tick"], first["player"], first["valid"], first["reason"]), (0, 0, True, "ok"))
+        self.assertEqual(first["action"], {"action": "train", "unit": "soldier"})
+        self.assertEqual((first["money_before"], first["money_after"]), (200, 170))
+        self.assertEqual([e["event"] for e in first["events"]], ["train"])
+        second = results[1]
+        self.assertEqual((second["valid"], second["reason"]), (False, "out_of_bounds"))
+        self.assertEqual(second["money_before"], second["money_after"])
+        self.assertEqual([(e["event"], e["reason"]) for e in second["events"]], [("invalid_action", "out_of_bounds")])
+        third = results[2]
+        self.assertEqual((third["money_before"] - third["money_after"], third["events"][0]["event"]), (80, "build"))
+        for res, act in zip(results, [a for a in r.actions if a["player"] == 0]):
+            self.assertEqual((res["tick"], res["action"], res["valid"], res["reason"]),
+                             (act["tick"], act["action"], act["valid"], act["reason"]))
+
+    def test_received_events_partition_engine_events(self):
+        for name in ("short", "basic"):
+            hs = [HookBot([{"action": "train", "unit": "soldier"},
+                           {"action": "deploy", "unit": "soldier", "x": 17, "y": 6}] * 30),
+                  HookBot([{"action": "build", "building": "tower", "x": 16, "y": 6}, {"action": "bogus"},
+                           {"action": "train", "unit": "archer"},
+                           {"action": "deploy", "unit": "archer", "x": 3, "y": 6}] * 15)]
+            r = run_match(hs, name)
+            for h in hs:
+                self.assertTrue(h.received)
+                self.assertEqual(h.received, r.events[:len(h.received)], name)
+            self.assertLess(len(hs[0].received), len(r.events))
+
+    def test_events_hook_delivers_opponent_events_before_decide(self):
+        h = HookBot([])
+        run_match([Once({"action": "train", "unit": "soldier"}), h], "short")
+        self.assertEqual(h.calls[0][0], "events")
+        self.assertEqual([(e["event"], e["player"]) for e in h.calls[0][1]], [("train", 0)])
+
+    def test_stop_requested_ends_match(self):
+        h = HookBot([{"action": "train", "unit": "soldier"}] * 10, stop_at=3)
+        opp = HookBot([])
+        r = run_match([h, opp], "basic")
+        self.assertEqual(r.stopped_by, 0)
+        self.assertEqual(sum(a["player"] == 0 for a in r.actions), 2)
+        self.assertEqual(sum(a["player"] == 1 for a in r.actions), 2)
+        self.assertEqual(r.summary["ticks"], 10)
+        self.assertEqual(len([c for c in h.calls if c[0] == "result"]), 2)
+        end = r.events[-1]
+        self.assertEqual((end["event"], end["stopped_by"]), ("match_end", 0))
+        self.assertEqual(r.states[-1]["tick"], r.summary["ticks"])
+        self.assertEqual(v.validate_replay(r.replay()), [])
+
+    def test_stop_by_second_player(self):
+        h = HookBot([], stop_at=1)
+        r = run_match([AgentMock(FixedPolicy({"action": "wait"})), h], "basic")
+        self.assertEqual(r.stopped_by, 1)
+        self.assertEqual([a["player"] for a in r.actions], [0])
+        self.assertEqual(r.events[-1]["stopped_by"], 1)
+        self.assertEqual(v.validate_replay(r.replay()), [])
+
+    def test_normal_match_end_has_no_stopped_by(self):
+        r = run_match(scripted(), "short")
+        self.assertNotIn("stopped_by", r.events[-1])
 
 
 if __name__ == "__main__":
