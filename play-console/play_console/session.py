@@ -77,7 +77,8 @@ def run_session(cfg, inp, screen):
     bots[1 - cfg.side] = AgentMock(game.make_policy(opponent, scenario, 1 - cfg.side))
     result = game.run_match(bots, scenario)
     screen.line("[最後の判断からの出来事]")
-    for text in summarize_events(game.name, human.undelivered(result.events), cfg.side):
+    for text in summarize_events(game.name, human.undelivered(result.events), cfg.side,
+                                 stopped_by=result.stopped_by):
         screen.line("  " + text)
     screen.line("[試合結果]")
     for text in describe_summary(game.name, result.summary, cfg.side, result.stopped_by):
