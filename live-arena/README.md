@@ -29,7 +29,11 @@
 python live-arena/live.py [--port 8780] [--out <保存先>]
 ```
 
-または `live-arena/` で `python -m live_arena`。起動後に表示されるアドレス(`http://127.0.0.1:<port>/`)をブラウザで開く(サーバーと画面は実装中)。
+または `live-arena/` で `python -m live_arena`。起動後に表示されるアドレス(`http://127.0.0.1:<port>/`)をブラウザで開く。止めるには Ctrl+C。
+
+- `--port`: 待ち受けポート(既定 8780、`0` で空きポート)。使用中なら日本語の理由を表示して終了コード 2 で終わる。
+- `--out`: 試合ログ・リプレイの保存先。
+- 待ち受けは 127.0.0.1 だけ。認証はないので、ネットワーク越しに公開しないこと。
 
 試合ログとリプレイの既定の保存先は `live-arena/runs/`(git 管理外)。
 
@@ -46,7 +50,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/__init__.py` | パッケージの入口(`main` を公開) |
 | `live_arena/__main__.py` | `python -m live_arena` の入口 |
 | `live_arena/bootstrap.py` | リポジトリのルートを探して play-console と各ノードを読み込めるようにする |
-| `live_arena/cli.py` | 引数の解釈と起動表示 |
+| `live_arena/cli.py` | 引数の解釈(`--port`・`--out`)、サーバーの起動と日本語の起動表示(アドレス、認証なし・このPCの中だけ)、ポート使用中は終了コード 2 |
 | `live_arena/config.py` | 試合設定の型(MatchConfig など)・速度表・JSON からの検証(日本語のエラー) |
 | `live_arena/clock.py` | 時刻と待機の差し替え口(RealClock / テスト用 FakeClock) |
 | `live_arena/games.py` | ゲームごとの部品の束(play-console のゲーム定義 + エンジンの `Match`) |
@@ -59,6 +63,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/store.py` | 試合ログ(`match_log.jsonl`: 見出し・全記録・締め)とリプレイ(`replay.jsonl`、契約の検証つき)の保存 |
 | `live_arena/runner.py` | 試合スレッド(MatchRunner): 受信箱で命令とエージェントの応答を受け、速さ(0.5x/1x/2x/4x/最速、1x=5tick/秒)・一時停止・コマ送り・次の判断点までに合わせて試合を進める。承認の提案で自動一時停止し選択で元の再生状態へ戻す、試合の終わりに一度だけ保存して保存先(または失敗の理由)を画面とログに出す、予期しない例外は内部エラーとして打ち切る |
 | `live_arena/broker.py` | リアルタイム配信の中継(SSE の接続ごとの送信・再送・状態フレームのまとめ) |
+| `live_arena/server.py` | Web サーバー(LiveServer): 127.0.0.1 だけで待ち受け、画面・選択肢・状態・操作一覧(play-console と同じ)・配信(SSE)を返す。Host ヘッダが違えば 403、JSON でない・64KB を超える POST は 400、CORS ヘッダは返さない。操作の窓口(試合の開始・進行操作・速度・判断モード・操作者・予約と取り消し・承認・指示メモ)は試合スレッドへの命令に変換し、コマンド行は play-console と同じ規則で解釈する(入力の誤りは 400、状態の競合は 409、理由は日本語) |
 
 ## 判断の確定(`decisions.py`)
 

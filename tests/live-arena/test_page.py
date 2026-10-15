@@ -132,6 +132,16 @@ class PageFileTest(unittest.TestCase):
                 self.assertIn(label, text, f"文言「{label}」が texts と一致しません")
         self.assertIn(texts.NO_CAUSE, text)
 
+    def test_agent_log_types_have_labels(self):
+        """判断の手続きが記録するエージェントのログの種類すべてに、画面の日本語ラベルがある。"""
+        source = (helpers.LIVE_DIR / "live_arena" / "decisions.py").read_text(encoding="utf-8")
+        emitted = set(re.findall(r'\{"type": "(\w+)"', source))
+        self.assertIn("discarded_proposal", emitted)
+        m = re.search(r"var AGENT_TYPE_TEXT = (\{[^}]*\});", page_text())
+        self.assertIsNotNone(m, "AGENT_TYPE_TEXT がありません")
+        labels = json.loads(m.group(1))
+        self.assertEqual(sorted(emitted - set(labels)), [], "ラベルの無いエージェントのログの種類があります")
+
     def test_scripts_are_inline(self):
         found = scripts(page_text())
         self.assertTrue(found)

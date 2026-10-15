@@ -78,3 +78,135 @@ def drive_session(session, inbox, now=0.0, timeout=5.0):
 def strip_cause(events):
     """イベントから由来(cause)を除いた複製。"""
     return [{k: v for k, v in ev.items() if k != "cause"} for ev in events]
+
+
+class ServerHarness:
+    """LiveServer を 127.0.0.1 の空きポートで起動し、テストの終わりに必ず止める。
+
+    時計は既定で FakeClock(最速の試合を壁時計の時間をかけずに進める)。保存先は一時フォルダ。
+    request / get_json / post_json で HTTP、open_stream で SSE を読む(どれもタイムアウトつき)。
+    """
+
+    def __init__(self, test, clock=None, make_agents=None):
+        import tempfile
+
+        from live_arena.clock import FakeClock
+        from live_arena.server import create_server
+
+        tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(tmp.cleanup)
+        self.out_dir = tmp.name
+        self.clock = clock or FakeClock()
+        self.server = create_server(self.out_dir, port=0, clock=self.clock, make_agents=make_agents,
+                                    now_label=lambda: "test")
+        self.server.start()
+        test.addCleanup(self.server.close)     # 一時フォルダの片付けより先に止める
+        self.port = self.server.port
+        self.host = f"127.0.0.1:{self.port}"
+
+    def request(self, method, path, body=None, headers=None, host=None, timeout=5.0):
+        """(status, headers(dict, 小文字のキー), 本文の bytes) を返す。body が dict なら JSON にする。"""
+        import http.client
+        import json as _json
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
+        try:
+            conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+            conn.putheader("Host", self.host if host is None else host)
+            hdrs = dict(headers or {})
+            if isinstance(body, (dict, list)):
+                body = _json.dumps(body).encode("utf-8")
+                hdrs.setdefault("Content-Type", "application/json")
+            elif isinstance(body, str):
+                body = body.encode("utf-8")
+            if body is not None:
+                hdrs.setdefault("Content-Length", str(len(body)))
+            for k, v in hdrs.items():
+                conn.putheader(k, v)
+            conn.endheaders(body)
+            resp = conn.getresponse()
+            data = resp.read()
+            return resp.status, {k.lower(): v for k, v in resp.getheaders()}, data
+        finally:
+            conn.close()
+
+    def get_json(self, path):
+        import json as _json
+        status, headers, data = self.request("GET", path)
+        return status, _json.loads(data.decode("utf-8"))
+
+    def post_json(self, path, body):
+        import json as _json
+        status, headers, data = self.request("POST", path, body)
+        return status, _json.loads(data.decode("utf-8"))
+
+    def open_stream(self, last_event_id=None, timeout=5.0):
+        return SseReader(self.port, self.host, last_event_id, timeout)
+
+    def wait_state(self, pred, timeout=5.0):
+        """GET /api/state が pred を満たすまで待つ。満たした Snapshot を返す(間に合わなければ AssertionError)。"""
+        import time as _time
+        end = _time.monotonic() + timeout
+        snap = None
+        while _time.monotonic() < end:
+            _, snap = self.get_json("/api/state")
+            if pred(snap):
+                return snap
+            _time.sleep(0.01)
+        raise AssertionError(f"状態が条件を満たしませんでした: {snap and snap.get('run_state')}")
+
+
+class SseReader:
+    """SSE を1メッセージずつ読む(ソケットのタイムアウトつき)。心拍(コメント行)は飛ばす。"""
+
+    def __init__(self, port, host, last_event_id=None, timeout=5.0):
+        import http.client
+        self.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+        self.conn.putrequest("GET", "/api/stream", skip_host=True, skip_accept_encoding=True)
+        self.conn.putheader("Host", host)
+        self.conn.putheader("Accept", "text/event-stream")
+        if last_event_id is not None:
+            self.conn.putheader("Last-Event-ID", last_event_id)
+        self.conn.endheaders()
+        self.resp = self.conn.getresponse()
+        self.status = self.resp.status
+        self.headers = {k.lower(): v for k, v in self.resp.getheaders()}
+
+    def next(self):
+        """次のメッセージ {"id", "event", "data"(JSON を解釈したもの)}。"""
+        import json as _json
+        msg = {"id": None, "event": "message", "data": None}
+        lines = []
+        while True:
+            raw = self.resp.fp.readline()
+            if not raw:
+                raise EOFError("配信が閉じられました")
+            line = raw.decode("utf-8").rstrip("\r\n")
+            if line == "":
+                if lines:
+                    msg["data"] = _json.loads("\n".join(lines))
+                    return msg
+                continue
+            if line.startswith(":"):
+                continue
+            key, _, value = line.partition(": ")
+            if key == "data":
+                lines.append(value)
+            elif key in ("id", "event"):
+                msg[key] = value
+
+    def until(self, pred, limit=500):
+        """pred を満たすメッセージまで読み、途中を含めた列を返す。"""
+        seen = []
+        for _ in range(limit):
+            m = self.next()
+            seen.append(m)
+            if pred(m):
+                return seen
+        raise AssertionError("条件を満たすメッセージが届きませんでした")
+
+    def close(self):
+        try:
+            self.resp.close()
+        finally:
+            self.conn.close()
