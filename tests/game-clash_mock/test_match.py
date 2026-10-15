@@ -147,5 +147,135 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(sum(e["event"] == "match_end" for e in r2.events), 1)
 
 
+
+class Scripted:
+    """手順どおりに行動し、"raise" で例外を出すボット。"""
+    def __init__(self, steps):
+        self.steps = list(steps)
+
+    def decide(self, obs):
+        step = self.steps.pop(0) if self.steps else {"action": "wait"}
+        if step == "raise":
+            raise RuntimeError("boom")
+        return step
+
+
+def causal_match(provenance=True):
+    p0 = [{"action": "build", "building": "tower", "x": 8, "y": 6},
+          {"action": "build", "building": "wall", "x": 9, "y": 2},
+          {"action": "upgrade", "building_id": 3},
+          {"action": "bogus"}]
+    p1 = [{"action": "train", "unit": "soldier"},
+          {"action": "deploy", "unit": "soldier", "x": 10, "y": 2},
+          {"action": "train", "unit": "soldier"},
+          {"action": "deploy", "unit": "soldier", "x": 12, "y": 6},
+          "raise"]
+    m = Match(Scenario("causal", max_ticks=60), provenance=provenance)
+    return m, drive(m, [Scripted(p0), Scripted(p1)])
+
+
+def strip(events):
+    return [{k: x for k, x in e.items() if k != "cause"} for e in events]
+
+
+class ProvenanceTests(unittest.TestCase):
+    def test_off_by_default(self):
+        for m in (Match("short"), Match("short", provenance=False)):
+            r = drive(m, bots("script"))
+            self.assertFalse(any("cause" in e for e in r.events))
+        r = run_match(bots("script"), "short")
+        self.assertFalse(any("cause" in e for e in r.events))
+
+    def test_every_event_has_cause_when_on(self):
+        _, r = causal_match()
+        self.assertTrue(all("cause" in e for e in r.events))
+        self.assertEqual(r.events[-1]["event"], "match_end")
+        self.assertEqual(r.events[-1]["cause"], {"action_seq": None})
+
+    def test_decision_events_carry_their_action_seq(self):
+        _, r = causal_match()
+        kinds = set()
+        for e in r.events:
+            if e["event"] not in ("build", "upgrade", "train", "deploy", "invalid_action", "bot_error"):
+                continue
+            kinds.add(e["event"])
+            seq = e["cause"]["action_seq"]
+            act = r.actions[seq]
+            self.assertEqual((act["tick"], act["player"]), (e["tick"], e["player"]), e)
+            if e["event"] == "invalid_action":
+                self.assertFalse(act["valid"])
+            elif e["event"] == "bot_error":
+                self.assertEqual(act["action"], {"action": "wait"})
+            else:
+                self.assertEqual(act["action"]["action"], e["event"])
+            if e["event"] in ("build", "upgrade"):
+                self.assertEqual(e["cause"], {"action_seq": seq, "building_id": e["id"]})
+            elif e["event"] == "deploy":
+                self.assertEqual(e["cause"], {"action_seq": seq, "unit_id": e["id"]})
+            else:
+                self.assertEqual(e["cause"], {"action_seq": seq})
+        self.assertEqual(kinds, {"build", "upgrade", "train", "deploy", "invalid_action", "bot_error"})
+
+    def test_later_events_link_to_origin_action(self):
+        _, r = causal_match()
+        deployed = {e["id"]: e["cause"]["action_seq"] for e in r.events if e["event"] == "deploy"}
+        built = {e["id"]: (e["cause"]["action_seq"], e["building"]) for e in r.events if e["event"] == "build"}
+        unit_owner = {e["id"]: e["player"] for e in r.events if e["event"] == "deploy"}
+        seen = set()
+        for e in r.events:
+            c = e["cause"]
+            if e["event"] == "hit" and e["target_id"] in deployed:  # 塔がユニットを攻撃
+                seen.add("tower_hit")
+                bid = c["building_id"]
+                self.assertEqual(c, {"action_seq": built[bid][0], "building_id": bid})
+                self.assertEqual(built[bid][1], "tower")
+            elif e["event"] in ("hit", "destroyed"):  # ユニットが建物を攻撃・破壊
+                seen.add("unit_" + e["event"])
+                uid = c["unit_id"]
+                self.assertEqual(c, {"action_seq": deployed[uid], "unit_id": uid})
+                self.assertEqual(unit_owner[uid], e["player"])
+            elif e["event"] == "death":
+                seen.add("death")
+                uid = c["unit_id"]
+                self.assertEqual(c, {"action_seq": deployed[uid], "unit_id": uid})
+                self.assertEqual(unit_owner[uid], e["player"])
+                later = [s for s in r.states if s["tick"] >= e["tick"]]
+                self.assertTrue(all(uid not in [u["id"] for u in s["units"]] for s in later))
+        self.assertEqual(seen, {"tower_hit", "unit_hit", "unit_destroyed", "death"})
+
+    def test_initial_town_halls_have_no_origin(self):
+        m = Match("short", provenance=True)
+        halls = [b for b in m._arena.buildings if b["type"] == "town_hall"]
+        self.assertEqual(len(halls), 2)
+        self.assertTrue(all(b["origin"] is None for b in halls))
+
+    def test_stripping_cause_equals_provenance_off(self):
+        on, off = causal_match(True)[1], causal_match(False)[1]
+        self.assertEqual(strip(on.events), off.events)
+        self.assertEqual((on.states, on.summary, on.actions), (off.states, off.summary, off.actions))
+        for policy in ("script", "random"):
+            for name in SCENARIOS:
+                on = drive(Match(name, provenance=True), bots(policy))
+                off = run_match(bots(policy), name)
+                self.assertEqual(strip(on.events), off.events, (policy, name))
+                self.assertEqual((on.states, on.summary, on.actions), (off.states, off.summary, off.actions))
+
+    def test_stop_match_end_cause(self):
+        for who in (0, None):
+            m = Match("basic", provenance=True)
+            m.stop(who)
+            self.assertEqual(m.finish().events[-1]["cause"], {"action_seq": None})
+
+    def test_replay_with_cause_conforms(self):
+        _, r = causal_match()
+        self.assertEqual(v.validate_replay(r.replay()), [])
+        for name in SCENARIOS:
+            r = drive(Match(name, provenance=True), bots("random"))
+            self.assertEqual(v.validate_replay(r.replay()), [], name)
+            if hasattr(v, "validate_cause"):
+                for e in r.events:
+                    self.assertEqual(v.validate_cause(e["cause"]), [], e)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -72,8 +72,11 @@ class MatchResult:
 
 
 class ClashArena:
-    def __init__(self, sc):
+    """provenance が真のとき、各イベントに由来 cause = {"action_seq", "unit_id"?, "building_id"?} を付ける。
+    ユニット・建物は生成元の行動の添字を内部の "origin" に持つ(状態・観測には書き出さない)。"""
+    def __init__(self, sc, provenance=False):
         self.sc, self.tick = sc, 0
+        self.provenance = provenance
         self.money, self.income = [sc.start_money] * 2, [5, 5]
         self.trained = [0, 0]
         self.next_id = 1
@@ -85,14 +88,19 @@ class ClashArena:
             self._add_building(p, "town_hall", x, sc.height // 2, TOWN_HP)
             self.total_hp[p] = TOWN_HP
 
-    def _add_building(self, owner, kind, x, y, hp):
-        b = {"id": self.next_id, "owner": owner, "type": kind, "x": x, "y": y, "hp": hp, "level": 1}
+    def _add_building(self, owner, kind, x, y, hp, origin=None):
+        b = {"id": self.next_id, "owner": owner, "type": kind, "x": x, "y": y, "hp": hp, "level": 1,
+             "origin": origin}
         self.next_id += 1
         self.buildings.append(b)
         return b
 
-    def log(self, kind, **kw):
-        self.events.append({"tick": self.tick, "event": kind, **kw})
+    def log(self, kind, cause=None, **kw):
+        """cause は由来(None は「行動に由来しない」)。provenance のときだけイベントに付ける。"""
+        ev = {"tick": self.tick, "event": kind, **kw}
+        if self.provenance:
+            ev["cause"] = cause if cause is not None else {"action_seq": None}
+        self.events.append(ev)
 
     def _own_half(self, p, x):
         x0, x1 = build_x_range(self.sc.width, p)
@@ -116,6 +124,7 @@ class ClashArena:
         return any(b["x"] == x and b["y"] == y for b in self.buildings)
 
     def act(self, p, action):
+        seq = len(self.actions)  # この行動が actions に入る添字
         errs = validate_action(action, "clash")
         reason = None
         if errs:
@@ -139,11 +148,12 @@ class ClashArena:
                     reason = "insufficient_money"
                 else:
                     self.money[p] -= cost
-                    b = self._add_building(p, action["building"], x, y, BUILD[action["building"]][0])
+                    b = self._add_building(p, action["building"], x, y, BUILD[action["building"]][0], seq)
                     self.total_hp[p] += b["hp"]
                     if b["type"] == "mine":
                         self.income[p] += MINE_INCOME
-                    self.log("build", player=p, building=b["type"], id=b["id"], x=x, y=y)
+                    self.log("build", {"action_seq": seq, "building_id": b["id"]},
+                             player=p, building=b["type"], id=b["id"], x=x, y=y)
             elif name == "upgrade":
                 b = next((b for b in self.buildings if b["id"] == action["building_id"] and b["owner"] == p), None)
                 if b is None:
@@ -157,14 +167,15 @@ class ClashArena:
                     b["level"] += 1
                     b["hp"] += UPGRADE_HP_GAIN
                     self.total_hp[p] += UPGRADE_HP_GAIN
-                    self.log("upgrade", player=p, id=b["id"], level=b["level"])
+                    self.log("upgrade", {"action_seq": seq, "building_id": b["id"]},
+                             player=p, id=b["id"], level=b["level"])
             elif name == "train":
                 if self.money[p] < UNIT[action["unit"]][3]:
                     reason = "insufficient_money"
                 else:
                     self.money[p] -= UNIT[action["unit"]][3]
                     self.trained[p] += 1
-                    self.log("train", player=p, unit=action["unit"])
+                    self.log("train", {"action_seq": seq}, player=p, unit=action["unit"])
             elif name == "deploy":
                 x, y = action["x"], action["y"]
                 if self.trained[p] <= 0:
@@ -174,22 +185,25 @@ class ClashArena:
                 else:
                     self.trained[p] -= 1
                     u = {"id": self.next_id, "owner": p, "type": action["unit"], "x": x, "y": y,
-                         "hp": UNIT[action["unit"]][0]}
+                         "hp": UNIT[action["unit"]][0], "origin": seq}
                     self.next_id += 1
                     self.units.append(u)
-                    self.log("deploy", player=p, unit=u["type"], id=u["id"], x=x, y=y)
+                    self.log("deploy", {"action_seq": seq, "unit_id": u["id"]},
+                             player=p, unit=u["type"], id=u["id"], x=x, y=y)
         self.actions.append({"tick": self.tick, "player": p, "action": action, "valid": reason is None,
                              "reason": reason or "ok"})
         if reason:
-            self.log("invalid_action", player=p, reason=reason)
+            self.log("invalid_action", {"action_seq": seq}, player=p, reason=reason)
 
-    def _hit_building(self, attacker_owner, b, dmg):
+    def _hit_building(self, u, b, dmg):
+        attacker_owner = u["owner"]
+        cause = {"action_seq": u["origin"], "unit_id": u["id"]}
         real = min(dmg, b["hp"])
         b["hp"] -= real
         self.damage_dealt[attacker_owner] += real
-        self.log("hit", player=attacker_owner, target_player=b["owner"], damage=real, target_id=b["id"])
+        self.log("hit", cause, player=attacker_owner, target_player=b["owner"], damage=real, target_id=b["id"])
         if b["hp"] <= 0:
-            self.log("destroyed", player=attacker_owner, building=b["type"], id=b["id"])
+            self.log("destroyed", cause, player=attacker_owner, building=b["type"], id=b["id"])
 
     def step(self):
         self.tick += 1
@@ -204,7 +218,7 @@ class ClashArena:
             t = min(targets, key=lambda b: (abs(b["x"] - u["x"]) + abs(b["y"] - u["y"]), b["id"]))
             dist = abs(t["x"] - u["x"]) + abs(t["y"] - u["y"])
             if dist <= UNIT[u["type"]][2]:
-                self._hit_building(u["owner"], t, UNIT[u["type"]][1])
+                self._hit_building(u, t, UNIT[u["type"]][1])
             elif t["x"] != u["x"]:
                 u["x"] += 1 if t["x"] > u["x"] else -1
             else:
@@ -222,9 +236,11 @@ class ClashArena:
                     real = min(dmg, u["hp"])
                     u["hp"] -= real
                     self.damage_dealt[b["owner"]] += real
-                    self.log("hit", player=b["owner"], target_player=u["owner"], damage=real, target_id=u["id"])
+                    self.log("hit", {"action_seq": b["origin"], "building_id": b["id"]},
+                             player=b["owner"], target_player=u["owner"], damage=real, target_id=u["id"])
         for u in [u for u in self.units if u["hp"] <= 0]:
-            self.log("death", player=u["owner"], unit=u["type"])
+            self.log("death", {"action_seq": u["origin"], "unit_id": u["id"]},
+                     player=u["owner"], unit=u["type"])
         self.units = [u for u in self.units if u["hp"] > 0]
         self.buildings = [b for b in self.buildings if b["hp"] > 0 or b["type"] == "town_hall"]
 
@@ -303,7 +319,7 @@ class Match:
     def __init__(self, scenario, provenance=False):
         self.scenario = _scenario(scenario)
         self.provenance = provenance
-        self._arena = ClashArena(self.scenario)
+        self._arena = ClashArena(self.scenario, provenance)
         self._arena.snapshot()
         self._applied = set()      # この tick で apply 済みの陣営
         self._mark = None          # open_decision の (events の長さ, money)
@@ -333,7 +349,9 @@ class Match:
         self._mark = (player, len(self._arena.events), self._arena.money[player])
 
     def record_bot_error(self, player, error):
-        self._arena.log("bot_error", player=player, error=f"{type(error).__name__}: {str(error)[:200]}")
+        # 判断の処理中のイベントなので、この判断で追加される行動の添字を由来にする
+        self._arena.log("bot_error", {"action_seq": len(self._arena.actions)},
+                         player=player, error=f"{type(error).__name__}: {str(error)[:200]}")
 
     def apply(self, player, action):
         a = self._arena

@@ -20,3 +20,7 @@
 - `Match(scenario, provenance=False)`: 判断1回・1tickずつ進められる試合。試合ループの規則はここだけに置き、`run_match` はこれを回すだけ(結果は従来と同じ)
 - 回し方: `finished()` が偽の間、`at_decision_point()` なら `observe(0)`, `observe(1)` → 陣営ごとに `open_decision(p)` →(decide。例外なら `record_bot_error(p, e)`)→ `apply(p, action)`。続いて `advance()`。最後に `finish()`(冪等)
 - `stop(player)`: 打ち切り。`player` が陣営なら `match_end.stopped_by`、`None`(外部からの打ち切り)なら `match_end.aborted=True`
+- 由来(`provenance=True`、既定はオフ): 各イベントに `cause = {"action_seq": int | None, "unit_id"?: int, "building_id"?: int}` を付ける。`action_seq` は `actions` の添字、`None` は行動に由来しない(試合終了など)
+  - 判断中のイベント(build, upgrade, train, deploy, invalid_action, bot_error)はその判断の行動の添字。建設・強化は `building_id`、出撃は `unit_id` を付ける
+  - ユニットの `hit` / `destroyed` は攻撃したユニット、塔の `hit` は塔(建てた行動)、`death` は倒れたユニット自身(出撃した行動)に結ぶ。初期のタウンホールは由来なし
+  - `cause` を除いた出力は由来オフと同じ(状態・乱数の消費は変えない)
