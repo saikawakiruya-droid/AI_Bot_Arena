@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Arena — 観戦・操作</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f6f9; --panel: #ffffff; --panel-2: #f8f9fb; --text: #1b2130; --muted: #5b6474;
+  --border: #d8dde5; --accent: #2a64d6; --accent-text: #ffffff;
+  --p0: #1d5fc8; --p0-bg: #e5eeff; --p1: #b8430f; --p1-bg: #fdece2;
+  --ok: #157a3b; --ok-bg: #e2f5e9; --warn: #9a5a00; --warn-bg: #fff3d1; --err: #b42318; --err-bg: #fde7e5;
+  --none: #59606d; --none-bg: #eceef2; --flash: #fff1a8; --code-bg: #f0f2f6; --shadow: 0 1px 2px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11141a; --panel: #1a1f27; --panel-2: #20262f; --text: #e5e8ee; --muted: #9ba4b3;
+    --border: #2f3743; --accent: #6b9cff; --accent-text: #0d1220;
+    --p0: #7fabff; --p0-bg: #1b2a45; --p1: #ff9d66; --p1-bg: #3b2416;
+    --ok: #57d68a; --ok-bg: #173323; --warn: #f4bf4f; --warn-bg: #3a2e10; --err: #ff7b72; --err-bg: #3d1b1a;
+    --none: #b2b9c5; --none-bg: #2a303a; --flash: #4b4316; --code-bg: #0f1318; --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif;
+  font-size: 15px; line-height: 1.55;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button {
+  border: 1px solid var(--border); background: var(--panel-2); border-radius: 6px;
+  padding: 6px 12px; cursor: pointer; min-height: 34px;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+button.danger { color: var(--err); }
+input, select, textarea {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; min-height: 34px;
+  max-width: 100%;
+}
+textarea { width: 100%; resize: vertical; }
+input[type="checkbox"] { min-height: 0; vertical-align: -2px; margin: 0 2px 0 0; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+[hidden] { display: none !important; }
+
+/* 上部の状況バー(常に見える) */
+#status {
+  position: sticky; top: 0; z-index: 10; background: var(--panel); border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow); padding: 8px 16px;
+}
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; max-width: 1500px; margin: 0 auto; }
+.bar h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+.chip { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 13px; font-weight: 600;
+  background: var(--none-bg); color: var(--none); white-space: nowrap; }
+.chip.running { background: var(--ok-bg); color: var(--ok); }
+.chip.paused, .chip.holding { background: var(--warn-bg); color: var(--warn); }
+.chip.finished { background: var(--none-bg); color: var(--text); }
+.chip.error { background: var(--err-bg); color: var(--err); }
+.tickbox { display: flex; align-items: center; gap: 8px; min-width: 180px; flex: 1 1 200px; }
+.progress { flex: 1; height: 8px; background: var(--code-bg); border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.progress > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.score { display: flex; gap: 8px; flex-wrap: wrap; flex: 2 1 360px; }
+.score .side { flex: 1 1 160px; border-radius: 8px; padding: 3px 10px; font-size: 13px; }
+.side.p0 { background: var(--p0-bg); }
+.side.p1 { background: var(--p1-bg); }
+.side .name { font-weight: 700; }
+.p0 .name, .p0-text { color: var(--p0); }
+.p1 .name, .p1-text { color: var(--p1); }
+.hp { height: 6px; background: var(--panel); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+.hp > span { display: block; height: 100%; width: 100%; transition: width .2s; }
+.p0 .hp > span { background: var(--p0); }
+.p1 .hp > span { background: var(--p1); }
+#approval-alert { background: var(--warn); color: var(--panel); border-color: var(--warn); font-weight: 700; animation: pulse 1.4s infinite; }
+@keyframes pulse { 50% { opacity: .65; } }
+#connection.ok { background: var(--ok-bg); color: var(--ok); }
+#connection.ng { background: var(--err-bg); color: var(--err); }
+#message { max-width: 1500px; margin: 6px auto 0; padding: 6px 10px; border-radius: 6px; font-size: 14px; }
+#message.error { background: var(--err-bg); color: var(--err); }
+#message.info { background: var(--ok-bg); color: var(--ok); }
+
+/* 本体 */
+main { max-width: 1500px; margin: 0 auto; padding: 12px 16px 40px; display: grid; gap: 12px;
+  grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1100px) {
+  main { grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); align-items: start; }
+  #col-log { position: sticky; top: 72px; }
+}
+.col { display: grid; gap: 12px; min-width: 0; }
+section.panel, details.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 14px; box-shadow: var(--shadow); min-width: 0; }
+.panel > h2, details.panel > summary { font-size: 15px; margin: 0 0 8px; font-weight: 700; }
+details.panel > summary { cursor: pointer; margin: 0; }
+details.panel[open] > summary { margin-bottom: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.field { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.field > span { color: var(--muted); }
+.grid-form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.sides-form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 10px; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0; min-width: 0; }
+legend { font-weight: 700; padding: 0 4px; }
+
+/* 盤面 */
+#board { margin: 0; padding: 10px; background: var(--code-bg); border-radius: 8px; overflow-x: auto;
+  font-family: ui-monospace, "BIZ UDGothic", "MS Gothic", Consolas, "Courier New", monospace; font-size: 14px; line-height: 1.3; }
+#legend, #status-lines, #result { white-space: pre-wrap; font-size: 13px; margin: 6px 0 0; }
+#result { font-size: 15px; font-weight: 700; }
+#result:empty, #saved:empty { display: none; }
+#saved { margin-top: 6px; font-size: 13px; padding: 4px 8px; border-radius: 6px; background: var(--ok-bg); color: var(--ok); }
+#saved.error { background: var(--err-bg); color: var(--err); }
+.meta { font-size: 13px; color: var(--muted); }
+
+/* 進行操作 */
+#controls .row + .row { margin-top: 8px; }
+
+/* 承認パネル */
+#approval-panel.active { border: 2px solid var(--warn); background: var(--warn-bg); }
+#approval-panel.active > h2 { color: var(--warn); }
+.approval { border-radius: 8px; padding: 10px; background: var(--panel); border: 1px solid var(--border); margin-top: 8px; }
+.approval .proposal { font-size: 17px; font-weight: 700; margin: 4px 0; }
+.approval .remaining { font-weight: 700; color: var(--warn); }
+.approval .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.approval .choices button { min-height: 40px; font-weight: 700; }
+.approval .choices input { flex: 1 1 180px; }
+
+/* 陣営 */
+#sides { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.side-panel.p0 { border-top: 4px solid var(--p0); }
+.side-panel.p1 { border-top: 4px solid var(--p1); }
+.side-panel h2 .waiting { font-weight: 400; font-size: 13px; margin-left: 6px; }
+.menu { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.menu button { font-size: 13px; padding: 4px 8px; min-height: 30px; }
+.reservation { font-size: 14px; padding: 4px 8px; border-radius: 6px; background: var(--panel-2); border: 1px dashed var(--border); }
+.reservation.set { border-style: solid; border-color: var(--accent); }
+.hint { font-size: 13px; min-height: 1.2em; }
+.hint.error { color: var(--err); }
+.side-panel .block { margin-top: 10px; }
+.side-panel .block > .label { font-size: 13px; font-weight: 700; color: var(--muted); }
+
+/* ログ */
+#log .toolbar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; min-height: 32px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); font-weight: 700; }
+#filter-kind { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; border: 0; padding: 0; font-size: 13px; }
+#filter-kind label { white-space: nowrap; }
+.logbox { max-height: 70vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
+@media (max-width: 1099px) { .logbox { max-height: 60vh; } }
+ol.entries { list-style: none; margin: 0; padding: 0; }
+.entry { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: 2px 8px; padding: 4px 8px;
+  border-bottom: 1px solid var(--border); font-size: 13.5px; align-items: baseline; }
+.entry .t { font-family: ui-monospace, Consolas, monospace; color: var(--muted); font-size: 12px; }
+.entry .who { font-size: 12px; font-weight: 700; border-radius: 4px; padding: 0 5px; }
+.who.p0 { background: var(--p0-bg); color: var(--p0); }
+.who.p1 { background: var(--p1-bg); color: var(--p1); }
+.who.none { background: var(--none-bg); color: var(--none); }
+.entry .body { min-width: 0; overflow-wrap: anywhere; }
+.entry .tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 4px; vertical-align: 1px; }
+.tag { font-size: 11.5px; border-radius: 4px; padding: 0 5px; background: var(--none-bg); color: var(--none); white-space: nowrap; }
+.tag.k-decision { background: var(--accent); color: var(--accent-text); }
+.tag.k-intervention { background: var(--warn-bg); color: var(--warn); }
+.tag.k-agent-bad { background: var(--err-bg); color: var(--err); }
+.tag.by-agent { background: var(--p0-bg); color: var(--p0); }
+.tag.by-human { background: var(--ok-bg); color: var(--ok); }
+.tag.by-auto { background: var(--none-bg); color: var(--none); }
+.tag.by-fail { background: var(--err-bg); color: var(--err); }
+.tag.invalid { background: var(--err-bg); color: var(--err); }
+.origin { font-size: 12px; color: var(--muted); }
+.entry.kind-decision { background: var(--panel); font-weight: 600; }
+.entry.kind-intervention .body { color: var(--warn); }
+.entry.fresh, .group.fresh > .ghead { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { background: var(--flash); } 100% { background: transparent; } }
+.group { border-bottom: 1px solid var(--border); }
+.group > .ghead { padding: 6px 8px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; background: var(--panel); }
+.group.p0 > .ghead { border-left: 4px solid var(--p0); }
+.group.p1 > .ghead { border-left: 4px solid var(--p1); }
+.group > .ghead .title { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.group > .ghead .count { margin-left: auto; font-size: 12px; color: var(--muted); }
+.group.pending > .ghead .title { color: var(--muted); font-style: italic; font-weight: 400; }
+.group ol.entries { padding-left: 18px; }
+.group ol.entries .entry { border-bottom: 0; border-top: 1px dotted var(--border); }
+details.bucket { border-bottom: 1px solid var(--border); background: var(--panel); }
+details.bucket > summary { padding: 6px 8px; cursor: pointer; font-weight: 700; font-size: 13.5px; }
+.empty { padding: 10px; color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+@media (max-width: 600px) {
+  body { font-size: 14px; }
+  #status { padding: 6px 12px; }
+  main { padding: 10px 12px 32px; }
+  .bar h1 { font-size: 14px; }
+}
+</style>
+</head>
+<body>
+
+<header id="status" aria-label="試合の状況">
+  <div class="bar">
+    <h1>Live Arena <span class="muted small" id="match-title">試合なし</span></h1>
+    <span class="chip" id="run-state" title="再生状態">試合なし</span>
+    <div class="tickbox"><span id="tick" class="small">tick - / -</span><div class="progress" aria-hidden="true"><span id="tick-bar"></span></div></div>
+    <div class="score">
+      <div class="side p0"><span class="name">先手</span> <span id="op-label-0" class="muted"></span>
+        <div id="stat-0">資金 - 収入 - 基地HP -</div><div class="hp" aria-hidden="true"><span id="hp-bar-0"></span></div></div>
+      <div class="side p1"><span class="name">後手</span> <span id="op-label-1" class="muted"></span>
+        <div id="stat-1">資金 - 収入 - 基地HP -</div><div class="hp" aria-hidden="true"><span id="hp-bar-1"></span></div></div>
+    </div>
+    <button type="button" id="approval-alert" hidden>承認待ちの提案があります</button>
+    <span class="chip" id="connection" role="status">未接続</span>
+  </div>
+  <div id="message" role="status" aria-live="polite" hidden></div>
+</header>
+
+<main>
+<div class="col" id="col-main">
+
+  <details class="panel" id="setup" open>
+    <summary>試合の準備</summary>
+    <form id="setup-form" autocomplete="off">
+      <div class="grid-form">
+        <label class="field"><span>ゲーム</span><select id="setup-game" name="game"></select></label>
+        <label class="field"><span>シナリオ</span><select id="setup-scenario" name="scenario"></select></label>
+        <label class="field"><span>乱数シード(空欄=既定)</span><input id="setup-seed" type="number" step="1" inputmode="numeric"></label>
+        <label class="field"><span>最大tick(空欄=既定)</span><input id="setup-max-ticks" type="number" min="1" step="1" inputmode="numeric"></label>
+        <label class="field"><span>判断モード</span><select id="setup-mode"></select></label>
+        <label class="field"><span>速さ</span><select id="setup-speed"></select></label>
+      </div>
+      <div class="sides-form">
+        <fieldset class="p0"><legend class="p0-text">先手</legend>
+          <div class="grid-form">
+            <label class="field"><span>操作者</span><select id="setup-operator-0"></select></label>
+            <label class="field"><span>エージェントの種類</span><select id="setup-agent-kind-0"><option value="policy">方針(内蔵)</option><option value="http">外部のエージェント(URL)</option></select></label>
+            <label class="field"><span>方針</span><select id="setup-policy-0"></select></label>
+            <label class="field" hidden><span>エージェントのURL</span><input id="setup-url-0" type="text" placeholder="http://127.0.0.1:8000/decide"></label>
+            <label class="field"><span>応答の期限(秒)</span><input id="setup-timeout-0" type="number" min="0.1" step="0.1" value="10"></label>
+          </div>
+        </fieldset>
+        <fieldset class="p1"><legend class="p1-text">後手</legend>
+          <div class="grid-form">
+            <label class="field"><span>操作者</span><select id="setup-operator-1"></select></label>
+            <label class="field"><span>エージェントの種類</span><select id="setup-agent-kind-1"><option value="policy">方針(内蔵)</option><option value="http">外部のエージェント(URL)</option></select></label>
+            <label class="field"><span>方針</span><select id="setup-policy-1"></select></label>
+            <label class="field" hidden><span>エージェントのURL</span><input id="setup-url-1" type="text" placeholder="http://127.0.0.1:8000/decide"></label>
+            <label class="field"><span>応答の期限(秒)</span><input id="setup-timeout-1" type="number" min="0.1" step="0.1" value="10"></label>
+          </div>
+        </fieldset>
+        <fieldset><legend>承認の設定(操作者が「エージェント+承認」のとき)</legend>
+          <div class="grid-form">
+            <label class="field"><span>提案が届いたら</span><select id="setup-approval-pause"><option value="true">一時停止して待つ</option><option value="false">止めずに待つ</option></select></label>
+            <label class="field"><span>承認の期限(秒、空欄=期限なし)</span><input id="setup-approval-timeout" type="number" min="0.1" step="0.1"></label>
+            <label class="field"><span>期限切れのとき</span><select id="setup-approval-on-timeout"><option value="wait">待機にする</option><option value="execute">提案を実行する</option></select></label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="row" style="margin-top:10px"><button type="submit" class="primary" id="setup-start">試合を開始</button>
+        <span class="small muted">開始すると、一時停止した状態で tick 0 の盤面を表示します。</span></div>
+    </form>
+  </details>
+
+  <section class="panel" id="approval-panel" aria-live="polite">
+    <h2>承認待ち</h2>
+    <div id="approval-list"><p class="empty">承認待ちの提案はありません。</p></div>
+  </section>
+
+  <section class="panel" id="board-panel">
+    <h2>盤面 <span class="meta" id="board-meta"></span></h2>
+    <pre id="board" aria-label="盤面">(試合がまだありません)</pre>
+    <details><summary class="small">凡例</summary><p id="legend"></p></details>
+    <div id="status-lines" class="muted"></div>
+    <div id="result" role="status"></div>
+    <div id="saved" role="status"></div>
+  </section>
+
+  <section class="panel" id="controls">
+    <h2>進行の操作</h2>
+    <div class="row">
+      <button type="button" id="btn-resume" class="primary" data-command="resume">▶ 再開</button>
+      <button type="button" id="btn-pause" data-command="pause">❚❚ 一時停止</button>
+      <button type="button" id="btn-step" data-command="step">コマ送り(1tick)</button>
+      <button type="button" id="btn-next-decision" data-command="next_decision">次の判断点まで</button>
+      <button type="button" id="btn-end" class="danger" data-command="end">終了</button>
+    </div>
+    <div class="row">
+      <label class="field"><span>速さ</span><select id="speed"></select></label>
+      <label class="field"><span>判断モード</span><select id="mode"></select></label>
+    </div>
+  </section>
+
+  <div id="sides">
+    <section class="panel side-panel p0" id="side-0">
+      <h2><span class="p0-text">先手</span><span class="waiting muted" id="waiting-0"></span></h2>
+      <label class="field"><span>操作者</span><select id="operator-0"></select></label>
+      <div class="block"><div class="label">予約(次の判断点で1回だけ実行)</div>
+        <div class="row"><div class="reservation" id="reservation-0">予約なし</div>
+          <button type="button" id="reserve-cancel-0">予約を取り消す</button></div>
+        <div class="menu" id="menu-0"></div>
+        <div class="row"><input id="command-0" type="text" placeholder="コマンド(例: spawn swordsman)" aria-label="先手のコマンド" style="flex:1 1 180px">
+          <button type="button" id="reserve-0">予約する</button></div>
+        <div class="hint" id="hint-0"></div>
+        <details><summary class="small">コマンドの書き方</summary><pre class="small" id="help-0" style="white-space:pre-wrap"></pre></details>
+      </div>
+      <div class="block"><div class="label">指示メモ(エージェントの次の観測に添えて渡す)</div>
+        <textarea id="note-0" rows="2" maxlength="1000" placeholder="例: 守りを固めて"></textarea>
+        <div class="row"><button type="button" id="note-send-0">メモを送る</button><span class="small muted" id="note-count-0">0 / 1000</span></div>
+      </div>
+    </section>
+    <section class="panel side-panel p1" id="side-1">
+      <h2><span class="p1-text">後手</span><span class="waiting muted" id="waiting-1"></span></h2>
+      <label class="field"><span>操作者</span><select id="operator-1"></select></label>
+      <div class="block"><div class="label">予約(次の判断点で1回だけ実行)</div>
+        <div class="row"><div class="reservation" id="reservation-1">予約なし</div>
+          <button type="button" id="reserve-cancel-1">予約を取り消す</button></div>
+        <div class="menu" id="menu-1"></div>
+        <div class="row"><input id="command-1" type="text" placeholder="コマンド(例: spawn swordsman)" aria-label="後手のコマンド" style="flex:1 1 180px">
+          <button type="button" id="reserve-1">予約する</button></div>
+        <div class="hint" id="hint-1"></div>
+        <details><summary class="small">コマンドの書き方</summary><pre class="small" id="help-1" style="white-space:pre-wrap"></pre></details>
+      </div>
+      <div class="block"><div class="label">指示メモ(エージェントの次の観測に添えて渡す)</div>
+        <textarea id="note-1" rows="2" maxlength="1000" placeholder="例: 守りを固めて"></textarea>
+        <div class="row"><button type="button" id="note-send-1">メモを送る</button><span class="small muted" id="note-count-1">0 / 1000</span></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="col" id="col-log">
+  <section class="panel" id="log">
+    <h2>ログ <span class="meta" id="log-count"></span></h2>
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="表示の切り替え">
+        <button type="button" id="log-view-timeline" aria-pressed="true">時系列</button>
+        <button type="button" id="log-view-grouped" aria-pressed="false">行動ごと</button>
+      </div>
+      <label class="small">陣営 <select id="filter-side">
+        <option value="all">すべて</option><option value="0">先手</option><option value="1">後手</option><option value="none">陣営なし</option>
+      </select></label>
+      <fieldset id="filter-kind" aria-label="種類">
+        <label><input type="checkbox" value="decision" checked> 判断</label>
+        <label><input type="checkbox" value="event" checked> イベント</label>
+        <label><input type="checkbox" value="intervention" checked> 介入</label>
+        <label><input type="checkbox" value="agent" checked> 遅延・エラー</label>
+        <label><input type="checkbox" value="system" checked> お知らせ</label>
+      </fieldset>
+      <label class="small"><input type="checkbox" id="log-follow" checked> 最新を追う</label>
+    </div>
+    <div class="logbox" id="log-timeline-box">
+      <ol class="entries" id="log-timeline"></ol>
+      <p class="empty" id="log-timeline-empty">まだログがありません。</p>
+    </div>
+    <div class="logbox" id="log-grouped" hidden>
+      <details class="bucket" id="bucket-unattributed"><summary>行動に由来しない出来事 <span class="muted" id="unattributed-count">(0件)</span></summary>
+        <ol class="entries" id="log-unattributed"></ol></details>
+      <details class="bucket" id="bucket-others"><summary>介入・お知らせ <span class="muted" id="others-count">(0件)</span></summary>
+        <ol class="entries" id="log-others"></ol></details>
+      <div id="log-groups"></div>
+      <p class="empty" id="log-groups-empty">まだ判断がありません。判断と、その判断から起きた出来事がここにまとまります。</p>
+    </div>
+    <p class="small muted" style="margin:6px 0 0">行動ごと: 判断を見出しにし、その判断から起きた出来事を起きた順に下へ足します。動きのあった判断は一番下へ移ります。</p>
+  </section>
+</div>
+</main>
+
+<script id="log-model">
+// ログの組み立て(画面の部品に依存しない。テストから node で動かす)
+(function (root) {
+  "use strict";
+  var DECIDED_BY_TEXT = {
+    "agent": "エージェント",
+    "human": "人間",
+    "approved": "エージェント提案・人間が承認",
+    "replaced": "エージェント提案・人間が差し替え",
+    "changed_to_wait": "エージェント提案・人間が待機に変更",
+    "timeout_executed": "エージェント提案・承認の期限切れで実行",
+    "timeout_wait": "エージェント提案・承認の期限切れで待機",
+    "late_wait": "エージェントの応答が間に合わず待機",
+    "error_wait": "エージェントのエラーで待機",
+    "no_input_wait": "人間の入力がなく待機"
+  };
+  var HUMAN_INVOLVED = { "human": 1, "approved": 1, "replaced": 1, "changed_to_wait": 1 };
+
+  function create() {
+    return { matchId: null, entries: [], seen: {}, lastSeq: 0, groupMap: {}, groupOrder: [], unattributed: [], others: [] };
+  }
+  function clear(m) {
+    m.entries = []; m.seen = {}; m.lastSeq = 0; m.groupMap = {}; m.groupOrder = []; m.unattributed = []; m.others = [];
+  }
+  // 試合が変わったときだけ空にする。空にしたら true
+  function reset(m, matchId) {
+    if (m.matchId !== null && m.matchId === matchId) return false;
+    clear(m); m.matchId = matchId; return true;
+  }
+  function insertSorted(list, e) {
+    var i = list.length;
+    while (i > 0 && list[i - 1].seq > e.seq) i--;
+    list.splice(i, 0, e);
+    return i;
+  }
+  function ensureGroup(m, id) {
+    var g = m.groupMap[id];
+    if (!g) { g = { id: id, decision: null, children: [] }; m.groupMap[id] = g; m.groupOrder.push(id); }
+    return g;
+  }
+  // 1件を足す。重複(同じ seq)は無視して null。足した先を返す
+  function add(m, e) {
+    if (!e || typeof e.seq !== "number" || m.seen[e.seq]) return null;
+    m.seen[e.seq] = true;
+    var index = insertSorted(m.entries, e);
+    if (e.seq > m.lastSeq) m.lastSeq = e.seq;
+    var place = { entry: e, index: index, where: "others", group: null };
+    if (e.decision_id && (e.kind === "decision" || e.kind === "event" || e.kind === "agent")) {
+      var g = ensureGroup(m, e.decision_id);
+      if (e.kind === "decision") g.decision = e; else insertSorted(g.children, e);
+      place.where = "group"; place.group = g;
+    } else if (e.kind === "event") {
+      insertSorted(m.unattributed, e); place.where = "unattributed";
+    } else {
+      insertSorted(m.others, e);
+    }
+    return place;
+  }
+  function timeline(m) { return m.entries; }
+  function groups(m) { return m.groupOrder.map(function (id) { return m.groupMap[id]; }); }
+  function unattributed(m) { return m.unattributed; }
+  function others(m) { return m.others; }
+  function group(m, id) { return m.groupMap[id] || null; }
+  // 絞り込み: side は "all" | "0" | "1" | "none"、kinds は種類の配列
+  function matches(e, f) {
+    if (!f) return true;
+    var side = f.side || "all";
+    if (side === "none" ? (e.player === 0 || e.player === 1) : (side !== "all" && String(e.player) !== side)) return false;
+    return !f.kinds || f.kinds.indexOf(e.kind) >= 0;
+  }
+  function decidedBy(e) { return e && e.data ? e.data.decided_by : null; }
+  function decidedByLabel(e) { var k = decidedBy(e); return k ? (DECIDED_BY_TEXT[k] || String(k)) : ""; }
+  function humanInvolved(e) {
+    if (!e || !e.data) return false;
+    if (typeof e.data.human_involved === "boolean") return e.data.human_involved;
+    return !!HUMAN_INVOLVED[e.data.decided_by];
+  }
+  root.LogModel = {
+    DECIDED_BY_TEXT: DECIDED_BY_TEXT, create: create, reset: reset, add: add, timeline: timeline, groups: groups,
+    unattributed: unattributed, others: others, group: group, matches: matches,
+    decidedBy: decidedBy, decidedByLabel: decidedByLabel, humanInvolved: humanInvolved
+  };
+})(globalThis);
+</script>
+
+<script id="app">
+(function () {
+  "use strict";
+  var LM = globalThis.LogModel;
+  var SIDES = ["先手", "後手"];
+  var OPERATOR_TEXT = { "agent": "エージェント", "human": "人間", "agent_approval": "エージェント+承認" };
+  var MODE_TEXT = { "sync": "同期", "realtime": "リアルタイム" };
+  var RUN_STATE_TEXT = {
+    "idle": "試合なし", "paused": "一時停止", "running": "再生中", "stepping": "コマ送り中",
+    "to_decision": "次の判断点へ進行中", "holding": "判断待ち", "finished": "終了"
+  };
+  var PAUSE_REASON_TEXT = { "user": "操作で停止", "approval": "承認待ちで停止", "decision_point": "判断点で停止", "step": "コマ送りで停止" };
+  var WAITING_TEXT = { "agent": "エージェントの応答待ち", "human": "人間の入力待ち", "approval": "承認待ち" };
+  var KIND_TEXT = { "decision": "判断", "event": "イベント", "intervention": "介入", "agent": "エージェント", "system": "お知らせ" };
+  var AGENT_TYPE_TEXT = { "request": "問い合わせ", "reply": "応答", "late_reply": "遅れた応答", "error": "エラー" };
+  var BY_CLASS = {
+    "agent": "by-agent", "human": "by-human", "approved": "by-human", "replaced": "by-human", "changed_to_wait": "by-human",
+    "timeout_executed": "by-auto", "timeout_wait": "by-auto", "late_wait": "by-fail", "error_wait": "by-fail", "no_input_wait": "by-auto"
+  };
+  var CONTROL = ["pause", "resume", "step", "next_decision", "end"];
+  var FALLBACK_GAMES = [{ value: "battlecats", label: "にゃんこ型" }, { value: "clash", label: "クラクラ型" }];
+
+  var model = LM.create();
+  var S = {
+    options: null, snap: null, snapAt: 0, view: "timeline",
+    filter: { side: "all", kinds: ["decision", "event", "intervention", "agent", "system"] },
+    menus: [[], []], menuTick: [null, null], menuBusy: [false, false],
+    approvalKey: "", hpMax: [0, 0], matchId: null, timelineEls: {}, groupEls: {}
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function h(tag, cls, text) {
+    var el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+  function sideClass(p) { return p === 0 ? "p0" : p === 1 ? "p1" : "none"; }
+  function sideName(p) { return p === 0 || p === 1 ? SIDES[p] : "陣営なし"; }
+  function speedText(s) { return s === "max" ? "最速" : String(s); }
+
+  var msgTimer = null;
+  function showMessage(text, kind) {
+    var el = $("message");
+    el.textContent = text; el.className = kind || "info"; el.hidden = false;
+    clearTimeout(msgTimer);
+    msgTimer = setTimeout(function () { el.hidden = true; }, kind === "error" ? 9000 : 4000);
+  }
+
+  // ---- 通信(同一オリジンの相対パスのみ) ----
+  function request(path, init) {
+    return fetch(path, init).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (d) {
+        if (!r.ok || !d || d.ok === false) {
+          var err = new Error((d && d.error) || ("要求が失敗しました(HTTP " + r.status + ")"));
+          err.status = r.status; throw err;
+        }
+        return d;
+      });
+    }, function () {
+      var err = new Error("サーバーに接続できません。live-arena を起動してから、表示されたアドレスで開いてください。");
+      err.status = 0; throw err;
+    });
+  }
+  function getJson(path) { return request(path, { method: "GET", headers: { "Accept": "application/json" } }); }
+  function post(path, body, hintEl) {
+    return request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+    }).catch(function (e) {
+      showMessage(e.message, "error");
+      if (hintEl) { hintEl.textContent = e.message; hintEl.className = "hint error"; }
+      return null;
+    });
+  }
+
+  // ---- 選択肢(GET /api/options) ----
+  function choiceList(x, labels) {
+    if (!x) return [];
+    if (Array.isArray(x)) {
+      return x.map(function (v) {
+        if (v && typeof v === "object") {
+          var val = String(v.name !== undefined ? v.name : v.value !== undefined ? v.value : v.id);
+          return { value: val, label: v.title || v.label || (labels && labels[val]) || val, raw: v };
+        }
+        return { value: String(v), label: (labels && labels[v]) || String(v), raw: v };
+      });
+    }
+    if (typeof x === "object") {
+      return Object.keys(x).map(function (k) {
+        var v = x[k];
+        var label = typeof v === "string" ? v : (v && (v.title || v.label)) || (labels && labels[k]) || k;
+        return { value: k, label: label, raw: v };
+      });
+    }
+    return [];
+  }
+  function fillSelect(sel, items, value, emptyLabel) {
+    var keep = value !== undefined ? value : sel.value;
+    sel.textContent = "";
+    if (emptyLabel) { var o0 = h("option", null, emptyLabel); o0.value = ""; sel.appendChild(o0); }
+    items.forEach(function (it) { var o = h("option", null, it.label); o.value = it.value; sel.appendChild(o); });
+    if (keep !== undefined && keep !== null && Array.prototype.some.call(sel.options, function (o) { return o.value === String(keep); })) {
+      sel.value = String(keep);
+    }
+  }
+  function speedItems() {
+    var o = S.options || {};
+    var items = choiceList(o.speeds, null);
+    if (!items.length) items = ["0.5x", "1x", "2x", "4x", "max"].map(function (s) { return { value: s, label: s }; });
+    items.forEach(function (it) { if (it.value === "max") it.label = "最速"; });
+    return items;
+  }
+  function modeItems() { var i = choiceList((S.options || {}).modes, MODE_TEXT); return i.length ? i : choiceList(["sync", "realtime"], MODE_TEXT); }
+  function operatorItems() {
+    var i = choiceList((S.options || {}).operators, OPERATOR_TEXT);
+    i = i.length ? i : choiceList(["agent", "human", "agent_approval"], OPERATOR_TEXT);
+    i.forEach(function (it) { if (OPERATOR_TEXT[it.value]) it.label = OPERATOR_TEXT[it.value]; });
+    return i;
+  }
+  function gameItems() { var i = choiceList((S.options || {}).games, null); return i.length ? i : FALLBACK_GAMES; }
+  function gameInfo(name) {
+    var o = S.options || {};
+    var g = gameItems().filter(function (it) { return it.value === name; })[0];
+    var raw = g && g.raw && typeof g.raw === "object" ? g.raw : {};
+    function pick(key) {
+      if (raw[key]) return raw[key];
+      var all = o[key];
+      if (all && !Array.isArray(all) && typeof all === "object" && all[name]) return all[name];
+      if (Array.isArray(all)) return all;
+      return null;
+    }
+    return {
+      scenarios: choiceList(pick("scenarios"), null), policies: choiceList(pick("policies"), null),
+      defaultScenario: raw.default_scenario || null, defaultPolicy: raw.default_opponent || raw.default_policy || null
+    };
+  }
+  function renderSetupChoices() {
+    fillSelect($("setup-game"), gameItems());
+    renderGameDependent();
+    fillSelect($("setup-mode"), modeItems(), $("setup-mode").value || "sync");
+    fillSelect($("setup-speed"), speedItems(), $("setup-speed").value || (S.options && S.options.default_speed) || "1x");
+    fillSelect($("speed"), speedItems());
+    fillSelect($("mode"), modeItems());
+    [0, 1].forEach(function (p) {
+      fillSelect($("setup-operator-" + p), operatorItems(), $("setup-operator-" + p).value || "agent");
+      fillSelect($("operator-" + p), operatorItems());
+    });
+  }
+  function renderGameDependent() {
+    var info = gameInfo($("setup-game").value);
+    fillSelect($("setup-scenario"), info.scenarios, info.defaultScenario || undefined, "(既定)");
+    [0, 1].forEach(function (p) {
+      fillSelect($("setup-policy-" + p), info.policies, info.defaultPolicy || undefined, "(既定)");
+    });
+  }
+  function toggleAgentKind(p) {
+    var http = $("setup-agent-kind-" + p).value === "http";
+    $("setup-policy-" + p).parentNode.hidden = http;
+    $("setup-url-" + p).parentNode.hidden = !http;
+  }
+  function numOrNull(el, integer) {
+    var v = el.value.trim();
+    if (v === "") return null;
+    var n = Number(v);
+    return integer && Number.isInteger(n) ? n : (integer ? v : n);
+  }
+  function buildConfig() {
+    var doc = {
+      game: $("setup-game").value, scenario: $("setup-scenario").value || null,
+      seed: numOrNull($("setup-seed"), true), max_ticks: numOrNull($("setup-max-ticks"), true),
+      mode: $("setup-mode").value, speed: $("setup-speed").value,
+      sides: [0, 1].map(function (p) {
+        var kind = $("setup-agent-kind-" + p).value;
+        var agent = { kind: kind, timeout_s: numOrNull($("setup-timeout-" + p), false) || 10 };
+        if (kind === "http") agent.url = $("setup-url-" + p).value.trim();
+        else if ($("setup-policy-" + p).value) agent.name = $("setup-policy-" + p).value;
+        return { operator: $("setup-operator-" + p).value, agent: agent };
+      }),
+      approval: {
+        pause_on_proposal: $("setup-approval-pause").value === "true",
+        timeout_s: numOrNull($("setup-approval-timeout"), false),
+        on_timeout: $("setup-approval-on-timeout").value
+      }
+    };
+    if (!doc.scenario) delete doc.scenario;
+    return doc;
+  }
+
+  // ---- 状態(GET /api/state と SSE state) ----
+  function applySnapshot(s) {
+    if (!s) return;
+    S.snap = s; S.snapAt = Date.now();
+    var state = s.run_state || "idle";
+    var hasMatch = s.match_id !== null && s.match_id !== undefined && state !== "idle";
+    if (s.match_id !== S.matchId) { S.matchId = s.match_id; S.hpMax = [0, 0]; S.menuTick = [null, null]; }
+
+    var rs = $("run-state");
+    var label = RUN_STATE_TEXT[state] || String(state);
+    if (state === "paused" && s.pause_reason && PAUSE_REASON_TEXT[s.pause_reason]) label += "(" + PAUSE_REASON_TEXT[s.pause_reason] + ")";
+    rs.textContent = label;
+    rs.className = "chip " + (state === "running" || state === "stepping" || state === "to_decision" ? "running" : state);
+    $("match-title").textContent = hasMatch
+      ? [s.title || s.game, s.scenario ? "シナリオ " + s.scenario : "", s.seed !== null && s.seed !== undefined ? "シード " + s.seed : ""].filter(Boolean).join(" / ")
+      : "試合なし";
+    var tick = s.tick !== undefined && s.tick !== null ? s.tick : "-";
+    var max = s.max_ticks || "-";
+    $("tick").textContent = "tick " + tick + " / " + max;
+    $("tick-bar").style.width = (s.max_ticks ? Math.min(100, 100 * (s.tick || 0) / s.max_ticks) : 0) + "%";
+    $("board-meta").textContent = hasMatch ? ("判断点は " + (s.interval || "-") + " tick ごと") : "";
+
+    var obs = s.observations || [];
+    [0, 1].forEach(function (p) {
+      var o = obs[p] || {};
+      var parts = ["資金 " + val(o.money) + "円", "収入 " + val(o.income), "基地HP " + val(o.my_base_hp)];
+      if (o.trained !== undefined) parts.push("訓練済み " + o.trained + "体");
+      $("stat-" + p).textContent = parts.join("  ");
+      var hp = typeof o.my_base_hp === "number" ? o.my_base_hp : null;
+      if (hp !== null && hp > S.hpMax[p]) S.hpMax[p] = hp;
+      $("hp-bar-" + p).style.width = (hp !== null && S.hpMax[p] > 0 ? Math.max(0, 100 * hp / S.hpMax[p]) : 100) + "%";
+      var op = (s.operators || [])[p];
+      $("op-label-" + p).textContent = op ? "(" + (OPERATOR_TEXT[op] || op) + ")" : "";
+      var opSel = $("operator-" + p);
+      if (op && document.activeElement !== opSel) opSel.value = op;
+      opSel.disabled = !hasMatch || state === "finished";
+      var waits = (s.waiting_for || []).filter(function (w) { return w && w.player === p; })
+        .map(function (w) { return WAITING_TEXT[w.what] || String(w.what); });
+      $("waiting-" + p).textContent = waits.length ? "— " + waits.join("・") : "";
+      renderReservation(p, (s.reservations || [])[p]);
+    });
+
+    $("board").textContent = s.board && s.board.length ? s.board.join("\n") : "(試合がまだありません)";
+    $("legend").textContent = s.legend || "";
+    $("status-lines").textContent = (s.status_lines || []).join("\n");
+    $("result").textContent = resultText(s.result);
+    renderSaved(s);
+
+    var speedSel = $("speed"), modeSel = $("mode");
+    if (s.speed && document.activeElement !== speedSel) speedSel.value = s.speed;
+    if (s.mode && document.activeElement !== modeSel) modeSel.value = s.mode;
+    var running = state === "running" || state === "stepping" || state === "to_decision" || state === "holding";
+    var live = hasMatch && state !== "finished";
+    $("btn-resume").disabled = !live || running;
+    $("btn-pause").disabled = !live || !running;
+    $("btn-step").disabled = !live || running;
+    $("btn-next-decision").disabled = !live || running;
+    $("btn-end").disabled = !live;
+    speedSel.disabled = !live; modeSel.disabled = !live;
+    [0, 1].forEach(function (p) {
+      ["reserve-", "command-", "note-send-", "reserve-cancel-"].forEach(function (k) { $(k + p).disabled = !live; });
+    });
+    $("setup-start").disabled = live;
+    if (!live && S.lastLive) $("setup").open = true;
+    if (live && !S.lastLive) $("setup").open = false;
+    S.lastLive = live;
+
+    renderApprovals(s.approvals || []);
+    if (live) [0, 1].forEach(function (p) { maybeFetchMenu(p, s.tick); });
+  }
+  function val(v) { return v === undefined || v === null ? "-" : v; }
+  function resultText(r) {
+    if (r === null || r === undefined) return "";
+    if (typeof r === "string") return r;
+    if (Array.isArray(r)) return r.join("\n");
+    if (r.lines) return [].concat(r.lines).join("\n");
+    if (r.text) return r.text;
+    if (r.summary && r.summary.winner !== undefined) {
+      return (r.aborted ? "試合を打ち切りました\n" : "") + "結果: " + (r.summary.winner === null ? "引き分け" : sideName(r.summary.winner) + "の勝ち");
+    }
+    if (r.winner !== undefined) return "結果: " + (r.winner === null ? "引き分け" : sideName(r.winner) + "の勝ち");
+    return "";
+  }
+  function renderSaved(s) {
+    var el = $("saved");
+    if (s.save_error) { el.className = "error"; el.textContent = "保存に失敗しました: " + s.save_error; return; }
+    el.className = "";
+    var v = s.saved;
+    if (!v) { el.textContent = ""; return; }
+    if (typeof v === "string") { el.textContent = "保存先: " + v; return; }
+    var parts = Array.isArray(v) ? v : Object.keys(v).map(function (k) { return v[k]; });
+    el.textContent = "保存先: " + parts.filter(function (x) { return typeof x === "string"; }).join("、");
+  }
+
+  // ---- 行動の表示(予約・提案) ----
+  function actionLabel(p, a) {
+    if (!a) return "";
+    if (a.action === "wait") return "待機";
+    var items = S.menus[p] || [];
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.action !== a.action) continue;
+      var fixed = it.fixed || {};
+      var ok = Object.keys(fixed).every(function (k) { return a[k] === fixed[k]; });
+      if (ok) {
+        var extra = (it.args || []).map(function (k) { return a[k]; }).filter(function (x) { return x !== undefined; });
+        return it.label + (extra.length ? "(" + extra.join(", ") + ")" : "");
+      }
+    }
+    return Object.keys(a).map(function (k) { return k === "action" ? a[k] : k + "=" + a[k]; }).join(" ");
+  }
+  function renderReservation(p, r) {
+    var el = $("reservation-" + p);
+    if (r) { el.textContent = "予約中: " + actionLabel(p, r.action && typeof r.action === "object" ? r.action : r); el.className = "reservation set"; }
+    else { el.textContent = "予約なし"; el.className = "reservation"; }
+    $("reserve-cancel-" + p).hidden = !r;
+  }
+
+  // ---- 操作一覧(GET /api/menu) ----
+  function maybeFetchMenu(p, tick) {
+    if (S.menuBusy[p] || S.menuTick[p] === tick) return;
+    var now = Date.now();
+    if (S.menuAt && now - (S.menuAt[p] || 0) < 700 && S.menuTick[p] !== null) return;
+    S.menuAt = S.menuAt || [0, 0]; S.menuAt[p] = now;
+    S.menuBusy[p] = true;
+    getJson("/api/menu?player=" + p).then(function (d) {
+      S.menuTick[p] = tick; S.menus[p] = d.items || [];
+      renderMenu(p, d.items || [], d.help || "");
+    }).catch(function () { S.menus[p] = []; renderMenu(p, [], ""); })
+      .then(function () { S.menuBusy[p] = false; });
+  }
+  function renderMenu(p, items, help) {
+    var box = $("menu-" + p);
+    box.textContent = "";
+    items.forEach(function (it) {
+      var b = h("button", null, (it.number !== undefined ? it.number + ". " : "") + it.label);
+      b.type = "button"; b.title = it.command;
+      b.addEventListener("click", function () {
+        if (it.args && it.args.length) {
+          var input = $("command-" + p);
+          var cmd = String(it.command || "");
+          var cut = cmd.indexOf("<");
+          input.value = cut >= 0 ? cmd.slice(0, cut) : cmd + " ";
+          input.focus();
+          var hint = $("hint-" + p);
+          hint.className = "hint"; hint.textContent = "続けて入力してください: " + it.args.join(" ") + "(例: " + cmd + ")";
+        } else {
+          reserve(p, it.command);
+        }
+      });
+      box.appendChild(b);
+    });
+    $("help-" + p).textContent = help;
+    updateDatalists();
+  }
+  function updateDatalists() {
+    [0, 1].forEach(function (p) {
+      var dl = $("menu-list-" + p);
+      if (!dl) { dl = document.createElement("datalist"); dl.id = "menu-list-" + p; document.body.appendChild(dl); }
+      dl.textContent = "";
+      (S.menus[p] || []).forEach(function (it) { var o = document.createElement("option"); o.value = it.command; o.label = it.label; dl.appendChild(o); });
+    });
+  }
+  function reserve(p, line) {
+    var hint = $("hint-" + p);
+    line = String(line || "").trim();
+    if (!line) { hint.className = "hint error"; hint.textContent = "コマンドを入力してください"; return; }
+    post("/api/reserve", { player: p, line: line }, hint).then(function (d) {
+      if (!d) return;
+      hint.className = "hint"; hint.textContent = "予約しました: " + (d.action ? actionLabel(p, d.action) : line);
+      $("command-" + p).value = "";
+    });
+  }
+
+  // ---- 承認パネル ----
+  function renderApprovals(list) {
+    var pending = [0, 1].map(function (p) { return list[p] || null; });
+    var active = pending.some(Boolean);
+    $("approval-panel").className = "panel" + (active ? " active" : "");
+    $("approval-alert").hidden = !active;
+    var key = pending.map(function (a) { return a ? a.decision_id + "|" + (a.proposal_text || "") : "-"; }).join(";");
+    if (key !== S.approvalKey) {
+      S.approvalKey = key;
+      var box = $("approval-list");
+      box.textContent = "";
+      if (!active) box.appendChild(h("p", "empty", "承認待ちの提案はありません。"));
+      pending.forEach(function (a, p) { if (a) box.appendChild(approvalCard(p, a)); });
+    }
+    updateRemaining();
+  }
+  function approvalCard(p, a) {
+    var card = h("div", "approval " + sideClass(p));
+    var head = h("div", null);
+    head.appendChild(h("strong", sideClass(p) + "-text", sideName(p)));
+    head.appendChild(document.createTextNode(" のエージェントの提案(判断 " + a.decision_id + ")"));
+    card.appendChild(head);
+    card.appendChild(h("div", "proposal", a.proposal_text || actionLabel(p, a.proposal) || "(提案の内容なし)"));
+    var rem = h("div", "small");
+    rem.appendChild(document.createTextNode("残り時間: "));
+    var remVal = h("span", "remaining"); remVal.setAttribute("data-player", String(p));
+    rem.appendChild(remVal);
+    card.appendChild(rem);
+    var choices = h("div", "choices");
+    var approve = h("button", "primary", "承認"); approve.type = "button";
+    approve.addEventListener("click", function () { approval(p, "approve"); });
+    var input = h("input"); input.type = "text"; input.placeholder = "差し替える行動のコマンド(例: spawn archer)";
+    input.setAttribute("list", "menu-list-" + p); input.setAttribute("aria-label", sideName(p) + "の差し替えのコマンド");
+    var replace = h("button", null, "差し替え"); replace.type = "button";
+    replace.addEventListener("click", function () {
+      if (!input.value.trim()) { showMessage("差し替える行動のコマンドを入力してください", "error"); input.focus(); return; }
+      approval(p, "replace", input.value.trim());
+    });
+    input.addEventListener("keydown", function (ev) { if (ev.key === "Enter") replace.click(); });
+    var wait = h("button", null, "待機に変更"); wait.type = "button";
+    wait.addEventListener("click", function () { approval(p, "wait"); });
+    choices.appendChild(approve); choices.appendChild(wait); choices.appendChild(input); choices.appendChild(replace);
+    card.appendChild(choices);
+    return card;
+  }
+  function updateRemaining() {
+    var s = S.snap;
+    if (!s) return;
+    Array.prototype.forEach.call(document.querySelectorAll(".approval .remaining"), function (el) {
+      var a = (s.approvals || [])[Number(el.getAttribute("data-player"))];
+      if (!a) return;
+      if (a.remaining_s === null || a.remaining_s === undefined) { el.textContent = "期限なし"; return; }
+      var left = a.remaining_s - (Date.now() - S.snapAt) / 1000;  // 次の state で正しい値に戻る
+      el.textContent = Math.max(0, left).toFixed(1) + " 秒";
+    });
+  }
+  function approval(p, choice, line) {
+    var body = { player: p, choice: choice };
+    if (line) body.line = line;
+    post("/api/approval", body).then(function (d) {
+      if (d) showMessage(sideName(p) + ": " + ({ "approve": "提案を承認しました", "replace": "提案を差し替えました", "wait": "提案を待機に変更しました" })[choice], "info");
+    });
+  }
+
+  // ---- ログ ----
+  function entryTags(e) {
+    var tags = h("span", "tags");
+    if (e.kind === "decision") {
+      var by = LM.decidedBy(e);
+      tags.appendChild(h("span", "tag " + (BY_CLASS[by] || "by-auto"), "決定: " + LM.decidedByLabel(e)));
+      if (LM.humanInvolved(e)) tags.appendChild(h("span", "tag by-human", "人間が関与"));
+      if (e.data && e.data.valid === false) tags.appendChild(h("span", "tag invalid", "無効"));
+    } else if (e.kind === "agent") {
+      var t = e.data && e.data.type;
+      var bad = t === "error" || t === "late_reply";
+      tags.appendChild(h("span", "tag " + (bad ? "k-agent-bad" : ""), "エージェント" + (AGENT_TYPE_TEXT[t] ? "の" + AGENT_TYPE_TEXT[t] : "")));
+      if (e.data && typeof e.data.latency_ms === "number") tags.appendChild(h("span", "tag", e.data.latency_ms + "ms"));
+    } else {
+      tags.appendChild(h("span", "tag k-" + e.kind, KIND_TEXT[e.kind] || e.kind));
+    }
+    return tags;
+  }
+  function originText(e) {
+    if (e.kind !== "event") return "";
+    if (!e.decision_id) return "行動に由来しない";
+    var g = LM.group(model, e.decision_id);
+    var d = g && g.decision;
+    if (!d) return "由来: 判断 " + e.decision_id;
+    return "由来: tick " + d.tick + " " + sideName(d.player) + "の判断(" + LM.decidedByLabel(d) + ")";
+  }
+  function entryEl(e, withOrigin) {
+    var li = h("li", "entry kind-" + e.kind);
+    li.appendChild(h("span", "t", "t" + e.tick));
+    li.appendChild(h("span", "who " + sideClass(e.player), e.player === 0 || e.player === 1 ? SIDES[e.player] : "—"));
+    var body = h("span", "body");
+    body.appendChild(document.createTextNode(e.text));
+    body.appendChild(entryTags(e));
+    if (withOrigin) {
+      var o = originText(e);
+      if (o) { body.appendChild(document.createTextNode(" ")); body.appendChild(h("span", "origin", o)); }
+    }
+    li.appendChild(body);
+    li.hidden = !LM.matches(e, S.filter);
+    return li;
+  }
+  function fresh(el) {
+    el.classList.remove("fresh");
+    void el.offsetWidth;
+    el.classList.add("fresh");
+  }
+  function nearBottom(box) { return box.scrollHeight - box.scrollTop - box.clientHeight < 60; }
+  function insertAt(list, el, index) {
+    var next = list.children[index];
+    if (next) list.insertBefore(el, next); else list.appendChild(el);
+  }
+  function addLogEntry(e) {
+    var tbox = $("log-timeline-box"), gbox = $("log-grouped");
+    var stickT = nearBottom(tbox), stickG = nearBottom(gbox);
+    var place = LM.add(model, e);
+    if (!place) return;
+    // 時系列
+    var li = entryEl(e, true);
+    S.timelineEls[e.seq] = li;
+    insertAt($("log-timeline"), li, place.index);
+    fresh(li);
+    // 行動ごと
+    if (place.where === "group") {
+      var ge = groupEl(place.group);
+      if (e.kind === "decision") {
+        renderGroupHead(place.group);
+        place.group.children.forEach(function (c) {   // 先に届いていた出来事の「由来」を見出しの内容で書き直す
+          var old = S.timelineEls[c.seq];
+          if (old) { var n = entryEl(c, true); n.hidden = old.hidden; old.parentNode.replaceChild(n, old); S.timelineEls[c.seq] = n; }
+        });
+      } else {
+        insertAt(ge.list, entryEl(e, false), place.group.children.indexOf(e));
+        ge.count.textContent = place.group.children.length + "件";
+      }
+      $("log-groups").appendChild(ge.el);  // 動きのあった判断を一番下へ
+      ge.el.hidden = !groupVisible(place.group);
+      fresh(ge.el);
+    } else if (place.where === "unattributed") {
+      var ul = entryEl(e, false); insertAt($("log-unattributed"), ul, LM.unattributed(model).indexOf(e)); fresh(ul);
+    } else {
+      var ol = entryEl(e, false); insertAt($("log-others"), ol, LM.others(model).indexOf(e)); fresh(ol);
+    }
+    updateLogCounts();
+    if ($("log-follow").checked) {
+      if (stickT) tbox.scrollTop = tbox.scrollHeight;
+      if (stickG) gbox.scrollTop = gbox.scrollHeight;
+    }
+  }
+  function groupEl(g) {
+    var ge = S.groupEls[g.id];
+    if (ge) return ge;
+    var el = h("div", "group pending");
+    var head = h("div", "ghead");
+    var title = h("span", "title", "判断 " + g.id + "(記録の到着を待っています)");
+    var tags = h("span", "tags");
+    var count = h("span", "count", "0件");
+    head.appendChild(title); head.appendChild(tags); head.appendChild(count);
+    var list = h("ol", "entries");
+    el.appendChild(head); el.appendChild(list);
+    ge = { el: el, title: title, tags: tags, count: count, list: list };
+    S.groupEls[g.id] = ge;
+    return ge;
+  }
+  function renderGroupHead(g) {
+    var ge = groupEl(g), d = g.decision;
+    if (!d) return;
+    ge.el.className = "group " + sideClass(d.player);
+    ge.title.textContent = d.text;
+    var t = entryTags(d);
+    ge.tags.replaceWith(t); ge.tags = t;
+  }
+  function groupVisible(g) {
+    if (g.decision && LM.matches(g.decision, S.filter)) return true;
+    return g.children.some(function (c) { return LM.matches(c, S.filter); });
+  }
+  function updateLogCounts() {
+    var n = LM.timeline(model).length;
+    $("log-count").textContent = n ? "(" + n + "件)" : "";
+    $("log-timeline-empty").hidden = n > 0;
+    $("log-groups-empty").hidden = LM.groups(model).length > 0;
+    $("unattributed-count").textContent = "(" + LM.unattributed(model).length + "件)";
+    $("others-count").textContent = "(" + LM.others(model).length + "件)";
+  }
+  function applyFilter() {
+    LM.timeline(model).forEach(function (e) { var el = S.timelineEls[e.seq]; if (el) el.hidden = !LM.matches(e, S.filter); });
+    LM.groups(model).forEach(function (g) {
+      var ge = S.groupEls[g.id];
+      if (!ge) return;
+      ge.el.hidden = !groupVisible(g);
+      Array.prototype.forEach.call(ge.list.children, function (li, i) { var c = g.children[i]; if (c) li.hidden = !LM.matches(c, S.filter); });
+    });
+    [["log-unattributed", LM.unattributed(model)], ["log-others", LM.others(model)]].forEach(function (pair) {
+      Array.prototype.forEach.call($(pair[0]).children, function (li, i) { var e = pair[1][i]; if (e) li.hidden = !LM.matches(e, S.filter); });
+    });
+  }
+  function clearLogDom() {
+    S.timelineEls = {}; S.groupEls = {};
+    ["log-timeline", "log-groups", "log-unattributed", "log-others"].forEach(function (id) { $(id).textContent = ""; });
+    updateLogCounts();
+  }
+  function setView(v) {
+    S.view = v;
+    $("log-view-timeline").setAttribute("aria-pressed", String(v === "timeline"));
+    $("log-view-grouped").setAttribute("aria-pressed", String(v === "grouped"));
+    $("log-timeline-box").hidden = v !== "timeline";
+    $("log-grouped").hidden = v !== "grouped";
+    var box = v === "timeline" ? $("log-timeline-box") : $("log-grouped");
+    if ($("log-follow").checked) box.scrollTop = box.scrollHeight;
+    try { localStorage.setItem("live-arena.view", v); } catch (e) { /* 保存できなくても表示は続ける */ }
+  }
+
+  // ---- 配信(SSE) ----
+  var es = null;
+  function setConnection(ok, text) {
+    var c = $("connection");
+    c.textContent = text; c.className = "chip " + (ok ? "ok" : "ng");
+  }
+  function connect() {
+    try {
+      es = new EventSource("/api/stream");
+    } catch (e) {
+      setConnection(false, "配信に接続できません");
+      return;
+    }
+    es.addEventListener("open", function () { setConnection(true, "配信に接続中"); });
+    es.addEventListener("error", function () {
+      setConnection(false, es.readyState === 2 ? "配信が切れました" : "再接続しています…");
+    });
+    es.addEventListener("reset", function (ev) {
+      var d = parse(ev.data);
+      if (!d) return;
+      if (LM.reset(model, d.match_id)) clearLogDom();
+    });
+    es.addEventListener("log", function (ev) {
+      var e = parse(ev.data);
+      if (e) addLogEntry(e);
+    });
+    es.addEventListener("state", function (ev) {
+      var s = parse(ev.data);
+      if (s) applySnapshot(s);
+    });
+  }
+  function parse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
+
+  // ---- 画面の操作 ----
+  function bind() {
+    $("setup-game").addEventListener("change", renderGameDependent);
+    [0, 1].forEach(function (p) {
+      $("setup-agent-kind-" + p).addEventListener("change", function () { toggleAgentKind(p); });
+      $("operator-" + p).addEventListener("change", function (ev) {
+        post("/api/operator", { player: p, operator: ev.target.value }).then(function (d) {
+          if (d) showMessage(sideName(p) + "の操作者を「" + (OPERATOR_TEXT[ev.target.value] || ev.target.value) + "」にしました", "info");
+        });
+      });
+      $("reserve-" + p).addEventListener("click", function () { reserve(p, $("command-" + p).value); });
+      $("command-" + p).addEventListener("keydown", function (ev) { if (ev.key === "Enter") reserve(p, $("command-" + p).value); });
+      $("command-" + p).setAttribute("list", "menu-list-" + p);
+      $("reserve-cancel-" + p).addEventListener("click", function () {
+        post("/api/reserve/cancel", { player: p }, $("hint-" + p)).then(function (d) {
+          if (d) { var hint = $("hint-" + p); hint.className = "hint"; hint.textContent = "予約を取り消しました"; }
+        });
+      });
+      var note = $("note-" + p);
+      note.addEventListener("input", function () { $("note-count-" + p).textContent = note.value.length + " / 1000"; });
+      note.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) $("note-send-" + p).click(); });
+      $("note-send-" + p).addEventListener("click", function () {
+        var text = note.value.trim();
+        if (!text) { showMessage("指示メモが空です", "error"); return; }
+        post("/api/note", { player: p, text: text }).then(function (d) {
+          if (!d) return;
+          note.value = ""; $("note-count-" + p).textContent = "0 / 1000";
+          showMessage(sideName(p) + "あての指示メモを送りました(#" + d.note_id + ")", "info");
+        });
+      });
+    });
+    CONTROL.forEach(function (cmd) {
+      var btn = document.querySelector('[data-command="' + cmd + '"]');
+      btn.addEventListener("click", function () {
+        if (cmd === "end" && !window.confirm("試合を終了しますか?(打ち切った時点の結果で保存します)")) return;
+        post("/api/control", { command: cmd });
+      });
+    });
+    $("speed").addEventListener("change", function (ev) { post("/api/control", { command: "speed", speed: ev.target.value }); });
+    $("mode").addEventListener("change", function (ev) { post("/api/control", { command: "mode", mode: ev.target.value }); });
+    $("setup-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      post("/api/match", buildConfig()).then(function (d) {
+        if (!d) return;
+        showMessage("試合 " + d.match_id + " を開始しました。「再開」か「次の判断点まで」で進めます。", "info");
+        refreshState();
+      });
+    });
+    $("log-view-timeline").addEventListener("click", function () { setView("timeline"); });
+    $("log-view-grouped").addEventListener("click", function () { setView("grouped"); });
+    $("filter-side").addEventListener("change", function (ev) { S.filter.side = ev.target.value; applyFilter(); });
+    Array.prototype.forEach.call(document.querySelectorAll("#filter-kind input"), function (cb) {
+      cb.addEventListener("change", function () {
+        S.filter.kinds = Array.prototype.filter.call(document.querySelectorAll("#filter-kind input"), function (x) { return x.checked; })
+          .map(function (x) { return x.value; });
+        applyFilter();
+      });
+    });
+    $("approval-alert").addEventListener("click", function () { $("approval-panel").scrollIntoView({ behavior: "smooth", block: "start" }); });
+    setInterval(updateRemaining, 200);
+  }
+  function refreshState() { getJson("/api/state").then(applySnapshot).catch(function () { /* 配信の state で更新される */ }); }
+
+  function start() {
+    bind();
+    renderSetupChoices();
+    [0, 1].forEach(toggleAgentKind);
+    updateDatalists();
+    updateLogCounts();
+    var saved = null;
+    try { saved = localStorage.getItem("live-arena.view"); } catch (e) { saved = null; }
+    setView(saved === "grouped" ? "grouped" : "timeline");
+    getJson("/api/options").then(function (o) { S.options = o; renderSetupChoices(); })
+      .catch(function (e) { showMessage(e.message, "error"); setConnection(false, "未接続"); });
+    getJson("/api/state").then(applySnapshot).catch(function () { applySnapshot({ match_id: null, run_state: "idle" }); });
+    connect();
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+</script>
+</body>
+</html>
