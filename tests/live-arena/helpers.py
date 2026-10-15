@@ -10,7 +10,8 @@ import threading
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LIVE_DIR = ROOT / "live-arena"
-NODE_DIRS = ("arena-interface", "game-battlecats/mock", "game-clash/mock", "agent-loop/mock", "play-console")
+NODE_DIRS = ("arena-interface", "game-battlecats", "game-battlecats/mock", "game-clash/mock", "agent-loop/mock",
+             "play-console")
 
 for _p in (LIVE_DIR, *(ROOT / d for d in NODE_DIRS)):
     if str(_p) not in sys.path:

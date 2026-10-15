@@ -412,7 +412,10 @@ class MatchRunner:
             config = parse_match_config(config)
         elif not isinstance(config, MatchConfig):
             raise _BadRequest("試合の設定(config)を指定してください")
-        game = get_live_game(config.game)
+        try:
+            game = get_live_game(config.game, config.engine)
+        except ValueError as e:
+            raise _BadRequest(str(e)) from None
         match_id = self._match_id + 1
         log = LogBook()
         agents = self._make_agents(config) if self._make_agents is not None else None

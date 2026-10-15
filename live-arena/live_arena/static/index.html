@@ -356,6 +356,7 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     <form id="setup-form" autocomplete="off">
       <div class="grid-form">
         <label class="field"><span>ゲーム</span><select id="setup-game" name="game"></select></label>
+        <label class="field" hidden><span>エンジン</span><select id="setup-engine" name="engine"></select></label>
         <label class="field"><span>シナリオ</span><select id="setup-scenario" name="scenario"></select></label>
         <label class="field"><span>乱数シード(空欄=既定)</span><input id="setup-seed" type="number" step="1" inputmode="numeric"></label>
         <label class="field"><span>最大tick(空欄=既定)</span><input id="setup-max-ticks" type="number" min="1" step="1" inputmode="numeric"></label>
@@ -636,6 +637,7 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
   var SIDES = ["先手", "後手"];
   var OPERATOR_TEXT = { "agent": "エージェント", "human": "人間", "agent_approval": "エージェント+承認" };
   var MODE_TEXT = { "sync": "同期", "realtime": "リアルタイム" };
+  var ENGINE_TEXT = { "mock": "モック", "real": "本物のエンジン" };
   var RUN_STATE_TEXT = {
     "idle": "試合なし", "paused": "一時停止", "running": "再生中", "stepping": "コマ送り中",
     "to_decision": "次の判断点へ進行中", "holding": "判断待ち", "finished": "終了"
@@ -762,7 +764,9 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     }
     return {
       scenarios: choiceList(pick("scenarios"), null), policies: choiceList(pick("policies"), null),
-      defaultScenario: raw.default_scenario || null, defaultPolicy: raw.default_opponent || raw.default_policy || null
+      defaultScenario: raw.default_scenario || null, defaultPolicy: raw.default_opponent || raw.default_policy || null,
+      engines: choiceList(raw.engines || ["mock"], ENGINE_TEXT), defaultEngine: raw.default_engine || "mock",
+      policiesByEngine: raw.policies_by_engine || {}, defaultPolicyByEngine: raw.default_policy_by_engine || {}
     };
   }
   function renderSetupChoices() {
@@ -777,12 +781,26 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
       fillSelect($("operator-" + p), operatorItems());
     });
   }
+  // エンジンの選択は、ゲームにエンジンが2つ以上あるときだけ表示する
   function renderGameDependent() {
     var info = gameInfo($("setup-game").value);
     fillSelect($("setup-scenario"), info.scenarios, info.defaultScenario || undefined, "(既定)");
+    fillSelect($("setup-engine"), info.engines, info.defaultEngine);
+    $("setup-engine").parentNode.hidden = info.engines.length < 2;
+    renderPolicies();
+  }
+  // 方針の選択肢は選んだエンジンのもの(既定のボットは本物のエンジンだけ)
+  function renderPolicies() {
+    var info = gameInfo($("setup-game").value);
+    var engine = selectedEngine();
+    var policies = info.policiesByEngine[engine] ? choiceList(info.policiesByEngine[engine], null) : info.policies;
+    var def = info.defaultPolicyByEngine[engine] || info.defaultPolicy;
     [0, 1].forEach(function (p) {
-      fillSelect($("setup-policy-" + p), info.policies, info.defaultPolicy || undefined, "(既定)");
+      fillSelect($("setup-policy-" + p), policies, def || undefined, "(既定)");
     });
+  }
+  function selectedEngine() {
+    return $("setup-engine").parentNode.hidden ? "mock" : ($("setup-engine").value || "mock");
   }
   function toggleAgentKind(p) {
     var http = $("setup-agent-kind-" + p).value === "http";
@@ -814,6 +832,7 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
       }
     };
     if (!doc.scenario) delete doc.scenario;
+    if (selectedEngine() !== "mock") doc.engine = selectedEngine();
     return doc;
   }
 
@@ -831,7 +850,7 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     rs.textContent = label;
     rs.className = "state-value " + (state === "running" || state === "stepping" || state === "to_decision" ? "running" : state);
     $("match-title").textContent = hasMatch
-      ? [s.title || s.game, s.scenario ? "シナリオ " + s.scenario : "", s.seed !== null && s.seed !== undefined ? "シード " + s.seed : ""].filter(Boolean).join(" / ")
+      ? [(s.title || s.game) + (s.engine && s.engine !== "mock" ? "(" + (ENGINE_TEXT[s.engine] || s.engine) + ")" : ""), s.scenario ? "シナリオ " + s.scenario : "", s.seed !== null && s.seed !== undefined ? "シード " + s.seed : ""].filter(Boolean).join(" / ")
       : "試合なし";
     var tick = s.tick !== undefined && s.tick !== null ? s.tick : "-";
     var max = s.max_ticks || "-";
@@ -1281,6 +1300,7 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
   // ---- 画面の操作 ----
   function bind() {
     $("setup-game").addEventListener("change", renderGameDependent);
+    $("setup-engine").addEventListener("change", renderPolicies);
     [0, 1].forEach(function (p) {
       $("setup-agent-kind-" + p).addEventListener("change", function () { toggleAgentKind(p); });
       $("operator-" + p).addEventListener("change", function (ev) {
