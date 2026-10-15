@@ -232,9 +232,11 @@ def validate_summary(sm, game="battlecats"):
         errs.append(f"summary: game must be '{game}'")
     if sm["winner"] not in (None, 0, 1):
         errs.append("summary: winner must be null, 0 or 1")
-    for k in ("ticks", "seed", "action_count", "invalid_actions"):
+    for k in ("ticks", "action_count", "invalid_actions"):
         if not _int(sm[k]) or sm[k] < 0:
             errs.append(f"summary: {k} must be int >= 0")
+    if not _int(sm["seed"]):  # 負のシードも使われる(play-console の --seed -1 など)
+        errs.append("summary: seed must be int")
     rate = sm["invalid_action_rate"]
     if not (_num(rate) and 0 <= rate <= 1):
         errs.append("summary: invalid_action_rate must be a number in [0, 1]")

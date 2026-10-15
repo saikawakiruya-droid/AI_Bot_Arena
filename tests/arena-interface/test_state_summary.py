@@ -76,11 +76,23 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(v.validate_summary(dict(BC_SUM, damage_dealt=[1.5, 0], money=[0.0, 3])), [])
 
     def test_bad_counts(self):
-        bads = [("ticks", -1), ("ticks", 1.0), ("ticks", True), ("seed", 1.5), ("seed", -3), ("seed", "1"),
+        bads = [("ticks", -1), ("ticks", 1.0), ("ticks", True), ("seed", 1.5), ("seed", True), ("seed", "1"),
                 ("action_count", True), ("action_count", None), ("invalid_actions", -1), ("invalid_actions", 0.0)]
         for k, x in bads:
             self.assertTrue(v.validate_summary(dict(BC_SUM, **{k: x})), (k, x))
             self.assertTrue(v.validate_summary(dict(CL_SUM, **{k: x}), "clash"), (k, x))
+
+    def test_negative_seed_allowed(self):
+        # play-console(--seed -1)・live-arena は負のシードを受け付ける。seed は整数であればよい
+        for seed in (-1, -12345, 0):
+            self.assertEqual(v.validate_summary(dict(BC_SUM, seed=seed)), [], seed)
+            self.assertEqual(v.validate_summary(dict(CL_SUM, seed=seed), "clash"), [], seed)
+
+    def test_negative_seed_replay(self):
+        from arena_interface.replay import build_replay
+        sm = dict(BC_SUM, seed=-1)
+        lines = build_replay("battlecats", -1, [], [{"tick": 0, "money": [0, 0], "base_hp": [1, 1], "units": []}], sm)
+        self.assertEqual(v.validate_replay(lines), [])
 
     def test_bad_rate(self):
         for x in (1.5, -0.1, "0.1", None, True, [0.1]):

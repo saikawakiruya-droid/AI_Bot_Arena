@@ -131,7 +131,8 @@
 | `schema_version` | 版の文字列 | 1. の受け入れ規則で確かめる |
 | `game` | 文字列 | 検証対象のゲーム |
 | `winner` | `null`・`0`・`1` | 勝者(`null` は引き分け・未決着) |
-| `ticks`・`seed`・`action_count`・`invalid_actions` | 整数 >= 0 | 試合の長さ・シード・行動数・無効な行動の数 |
+| `ticks`・`action_count`・`invalid_actions` | 整数 >= 0 | 試合の長さ・行動数・無効な行動の数 |
+| `seed` | 整数(負も可) | 乱数のシード |
 | `invalid_action_rate` | 数値(0 以上 1 以下) | 無効率。行動0件なら `0.0` |
 | `damage_dealt`・`money` | 数値2要素 | 陣営ごとの与ダメージ・最終資金 |
 | `base_hp` | 数値2要素(`battlecats` のみ必須) | 陣営ごとの最終の基地HP |

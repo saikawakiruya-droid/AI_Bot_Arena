@@ -206,7 +206,7 @@ def validate_state(st: object, game: str = "battlecats") -> list[str]: ...
     # 追加: tick は int >= 0。battlecats のユニットは数値の position、clash のユニットは int の x, y
 def validate_summary(sm: object, game: str = "battlecats") -> list[str]: ...
     # 追加: check_schema_version(sm["schema_version"], "summary")
-    #       ticks, seed, action_count, invalid_actions は int >= 0
+    #       ticks, action_count, invalid_actions は int >= 0。seed は int(負も許す。play-console・live-arena が負のシードを受け付けるため)
     #       invalid_action_rate は数値で 0 <= x <= 1
     #       damage_dealt, money, base_hp / destruction_pct は数値の2要素リスト
 def validate_replay_line(line: object, game: str | None = None) -> tuple[list[str], str | None]: ...
@@ -281,7 +281,7 @@ def validate_rule_bot(doc: object) -> list[str]: ...
 すべて `tests/arena-interface/` に置き、他ノードを import しない。
 
 - Unit(`test_version.py`): `"0.1"`・`"0.0"` は適合、`"0.2"`・`"1.0"`・`"0.1.0"`・`"x"`・`0.1`(数値)・`None` は不適合で理由に受け取った値と範囲が入る。`header`・`summary`・ルールボットの3か所で同じ判定になる(10.1, 10.5, 10.6)
-- Unit(`test_state_summary.py`): 状態の負の tick・bool の tick・にゃんこ型の位置なし・クラクラ型の x,y なしを拒否。サマリーの負の ticks・小数の seed・rate 1.5・3要素の money を拒否。同梱サンプルのサマリーと状態は適合(4.1-4.4, 5.1-5.5, 12.1)
+- Unit(`test_state_summary.py`): 状態の負の tick・bool の tick・にゃんこ型の位置なし・クラクラ型の x,y なしを拒否。サマリーの負の ticks・小数の seed(負の seed は適合)・rate 1.5・3要素の money を拒否。同梱サンプルのサマリーと状態は適合(4.1-4.4, 5.1-5.5, 12.1)
 - Unit(`test_replay_order.py`): tick の逆行、`header` の2重、途中の `summary` を行番号つきで拒否。同 tick の state→event は適合(6.1-6.5)
 - Unit(`test_compat.py`): 全形式で未知の項目を足しても結果が変わらない。既知の追加項目(`aborted`、`match_end` の `base_hp`、`header` の `scenario`・`map`、ルールの `source`)を含むデータが適合(9.3-9.5, 12.1)
 - Unit(`test_samples.py`): 追加サンプルがすべて適合、行動サンプルがそのゲームの全行動を含む(2.1, 2.2, 7.5, 11.4)

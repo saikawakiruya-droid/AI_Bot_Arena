@@ -62,7 +62,7 @@ AI Bot Arena の全ノード(ゲームエンジン、エージェント、表示
 #### Acceptance Criteria
 1. The Arena Interface shall サマリーの必須項目を `schema_version`・`game`・`winner`・`ticks`・`seed`・`action_count`・`invalid_actions`・`invalid_action_rate`・`damage_dealt`・`money` と、にゃんこ型は `base_hp`、クラクラ型は `destruction_pct` と定める
 2. If `winner` が null・0・1 のいずれでもない, the Arena Interface shall 不適合として理由を返す
-3. If `ticks`・`seed`・`action_count`・`invalid_actions` が0以上の整数でない, the Arena Interface shall 不適合として理由を返す
+3. If `ticks`・`action_count`・`invalid_actions` が0以上の整数でない、または `seed` が整数でない(負のシードは許す), the Arena Interface shall 不適合として理由を返す
 4. If `invalid_action_rate` が0以上1以下の数でない, the Arena Interface shall 不適合として理由を返す
 5. If `damage_dealt`・`money`・`base_hp`・`destruction_pct` が数値2要素の配列でない, the Arena Interface shall 不適合として理由を返す
 6. The Arena Interface shall 資源利用効率やユニットごとの戦績をサマリーの必須項目に含めず、将来加える場合は省略可能な追加項目として加える
