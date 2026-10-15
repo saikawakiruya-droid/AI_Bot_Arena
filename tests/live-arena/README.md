@@ -16,6 +16,7 @@ python -m unittest discover -s tests/live-arena -p "test_*.py"
 
 - 読み込みパスの設定: `live-arena`・`play-console`・契約・両モック・ダミーエージェントのフォルダを `sys.path` に足す。各テストは最初に `import helpers` する。
 - `GatedAgent`: テストが応答のタイミングを決められるテスト用エージェント。`decide(obs)` は `release(action)` されるまで戻らない(`release(error=...)` で例外)。`wait_called(n)` で n 回目の呼び出しを待てる。
+- `drive_session(session, inbox)`: 試合スレッドの代わりに ArenaSession を最後まで同期的に回す(エージェントの操作者向け)。`strip_cause(events)`: 由来を除いたイベントの複製。
 
 ## 範囲
 
@@ -32,3 +33,4 @@ python -m unittest discover -s tests/live-arena -p "test_*.py"
 | `test_decisions_approval.py` | 承認モード(承認・差し替え・待機への変更・期限切れ・承認待ちが無いときの拒否) |
 | `test_broker.py` | リアルタイム配信の中継(接続直後の全ログ、再接続の再送、状態フレームのまとめ、心拍) |
 | `test_session.py` | 1試合の束ね: 判断点で両陣営の観測と判断を開く、陣営0,1 の順の適用と有効/無効・行動番号、ボットの例外、判断の記録と由来つきイベントが発生と同時にログへ届く、後の tick のイベントも元の判断へ、介入のログ、打ち切り・終了の結果、画面用の状態 |
+| `test_determinism.py` | 同期・ダミー方針同士の結果が由来を除いて `run_match` と一致(両ゲーム・複数シナリオ)、判断の間隔はシナリオの値、実行された行動の列だけで再実行して同じ結果(同期・リアルタイム)、指示メモつきの観測が契約を通りメモの有無で結果が変わらない |

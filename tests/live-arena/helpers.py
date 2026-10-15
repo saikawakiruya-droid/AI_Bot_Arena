@@ -53,3 +53,28 @@ class GatedAgent:
         """decide が通算 n 回呼ばれるまで待つ。間に合えば True。"""
         with self._cond:
             return self._cond.wait_for(lambda: len(self.calls) >= n, timeout)
+
+
+def drive_session(session, inbox, now=0.0, timeout=5.0):
+    """試合スレッドの代わりに ArenaSession を最後まで同期的に回し、MatchResult を返す。
+
+    判断点を開く前に受信箱に届いている応答をすべて渡し(リアルタイムの応答)、同期の判断は
+    応答が届くまで受信箱を待つ。承認・人間の入力は扱わない(エージェントの操作者向け)。
+    """
+    while not session.finished():
+        if session.at_decision_point() and not session.decision_open():
+            while True:
+                try:
+                    session.handle_reply(inbox.get_nowait(), now)
+                except queue.Empty:
+                    break
+            session.open_decision_point(now)
+        while session.decision_open() and not session.try_resolve(now):
+            session.handle_reply(inbox.get(timeout=timeout), now)
+        session.advance_tick()
+    return session.finish()
+
+
+def strip_cause(events):
+    """イベントから由来(cause)を除いた複製。"""
+    return [{k: v for k, v in ev.items() if k != "cause"} for ev in events]
