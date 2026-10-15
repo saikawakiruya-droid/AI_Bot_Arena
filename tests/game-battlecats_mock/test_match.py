@@ -169,5 +169,137 @@ class MatchStepTests(unittest.TestCase):
             m.apply(0, WAIT)  # tick 1 は判断点ではない
 
 
+
+class Script:
+    """tick ごとに決めた行動を返すボット(無い tick は待機)。値が例外なら送出する。"""
+    def __init__(self, plan, default=WAIT):
+        self.plan, self.default = plan, default
+
+    def decide(self, obs):
+        a = self.plan.get(obs["tick"], self.default)
+        if isinstance(a, BaseException):
+            raise a
+        return a
+
+
+def prov_bots():
+    return [Script({5: RuntimeError("boom"), 10: {"action": "bogus"}}, {"action": "spawn", "unit": "swordsman"}),
+            Script({0: {"action": "upgrade_income"}, 5: {"action": "spawn", "unit": "archer"}})]
+
+
+PROV_SC = Scenario("prov", seed=4, max_ticks=200, start_money=250, base_hp=60)
+
+
+class ProvenanceTests(unittest.TestCase):
+    def run_both(self, sc, make):
+        return drive(Match(sc), make()), drive(Match(sc, provenance=True), make())
+
+    def test_off_by_default_and_stripped_output_identical(self):
+        cases = [(PROV_SC, prov_bots)] + [(name, make) for _, make in bot_pairs() for name in SCENARIOS]
+        for sc, make in cases:
+            off, on = self.run_both(sc, make)
+            self.assertTrue(all("cause" not in e for e in off.events))
+            self.assertTrue(all("cause" in e for e in on.events))
+            self.assertEqual(strip_cause(on.events), off.events)
+            self.assertEqual((on.states, on.summary, on.actions), (off.states, off.summary, off.actions))
+        self.assertTrue(all("cause" not in e for e in run_match(prov_bots(), PROV_SC).events))
+
+    def test_decision_events_carry_action_seq(self):
+        r = drive(Match(PROV_SC, provenance=True), prov_bots())
+        kinds = set()
+        for e in r.events:
+            c = e["cause"]
+            if e["event"] in ("spawn", "upgrade_income", "invalid_action", "bot_error"):
+                kinds.add(e["event"])
+                act = r.actions[c["action_seq"]]
+                self.assertEqual((act["tick"], act["player"]), (e["tick"], e["player"]), e)
+                if e["event"] == "spawn":
+                    self.assertEqual(c, {"action_seq": c["action_seq"], "unit_id": e["id"]})
+                    self.assertEqual(act["action"], {"action": "spawn", "unit": e["unit"]})
+                elif e["event"] == "upgrade_income":
+                    self.assertEqual(c, {"action_seq": c["action_seq"]})
+                    self.assertEqual(act["action"], {"action": "upgrade_income"})
+                elif e["event"] == "invalid_action":
+                    self.assertEqual(c, {"action_seq": c["action_seq"]})
+                    self.assertEqual((act["valid"], act["reason"]), (False, e["reason"]))
+                else:
+                    self.assertEqual(c, {"action_seq": c["action_seq"]})
+                    self.assertEqual(act["action"], WAIT)
+        self.assertEqual(kinds, {"spawn", "upgrade_income", "invalid_action", "bot_error"})
+
+    def test_apply_result_events_share_its_action_seq(self):
+        m = Match(PROV_SC, provenance=True)
+        bs = prov_bots()
+        while not m.finished():
+            if m.at_decision_point():
+                obs = [m.observe(0), m.observe(1)]
+                for p in (0, 1):
+                    m.open_decision(p)
+                    try:
+                        a = bs[p].decide(obs[p])
+                    except Exception as e:
+                        m.record_bot_error(p, e)
+                        a = WAIT
+                    res = m.apply(p, a)
+                    for e in res["events"]:
+                        self.assertEqual(e["cause"]["action_seq"], res["action_seq"], e)
+            m.advance()
+        m.finish()
+
+    def test_base_hit_links_to_spawning_action_and_unit(self):
+        r = drive(Match(PROV_SC, provenance=True), prov_bots())
+        spawned = {e["id"]: e for e in r.events if e["event"] == "spawn"}
+        hits = [e for e in r.events if e["event"] == "base_hit"]
+        self.assertTrue(hits)
+        for e in hits:
+            uid = e["cause"]["unit_id"]
+            sp = spawned[uid]
+            self.assertEqual(e["cause"], {"action_seq": sp["cause"]["action_seq"], "unit_id": uid})
+            self.assertEqual(sp["player"], e["player"])
+            self.assertGreater(e["tick"], sp["tick"])
+
+    def test_match_end_has_no_origin(self):
+        for stop in (False, True):
+            m = Match(PROV_SC, provenance=True)
+            if stop:
+                m.stop(None)
+                r = m.finish()
+            else:
+                r = drive(m, prov_bots())
+            self.assertEqual(r.events[-1]["event"], "match_end")
+            self.assertEqual(r.events[-1]["cause"], {"action_seq": None})
+
+    def test_origin_not_exposed_in_state_or_observation(self):
+        m = Match(PROV_SC, provenance=True)
+        bs = prov_bots()
+        observed = []
+        while not m.finished():
+            if m.at_decision_point():
+                obs = [m.observe(0), m.observe(1)]
+                observed += obs
+                for p in (0, 1):
+                    try:
+                        a = bs[p].decide(obs[p])
+                    except Exception:
+                        a = WAIT
+                    m.apply(p, a)
+            m.advance()
+        r = m.finish()
+        for o in observed:
+            self.assertEqual(v.validate_observation(o), [])
+            for u in o["my_units"] + o["enemy_units"]:
+                self.assertEqual(set(u), {"id", "type", "position", "hp"})
+        for st in r.states:
+            for u in st["units"]:
+                self.assertEqual(set(u), {"id", "owner", "type", "position", "hp"})
+
+    def test_replay_with_cause_passes_contract(self):
+        for sc in [PROV_SC] + list(SCENARIOS):
+            r = drive(Match(sc, provenance=True), prov_bots())
+            self.assertEqual(v.validate_replay(r.replay()), [], sc)
+            for e in r.events:
+                self.assertEqual(v.validate_event(e), [], e)
+
+
 if __name__ == "__main__":
     unittest.main()

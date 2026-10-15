@@ -24,3 +24,10 @@ arena-interface に従う最小のダミーエンジン(固定シナリオ・簡
 - `advance()`: 1tick 進め、この tick のイベントを返す
 - `stop(player)`: 打ち切り。`player` が陣営なら投了(`match_end.stopped_by`)、`None` なら外部からの打ち切り(`match_end.aborted = True`)
 - `finish()`: 冪等。`MatchResult` を返す
+
+## イベントの由来 `cause`(既定はオフ)
+`Match(scenario, provenance=True)` のとき、すべてのイベントに契約の省略可能項目 `cause = {"action_seq": int | None, "unit_id"?: int}` を付ける。`action_seq` は同じ試合の `actions` の添字、`None` は「行動に由来しない」。ゲーム状態・乱数の消費は変えず、`cause` を除いた出力は由来オフと同一。
+
+- 判断中のイベント(`spawn`・`upgrade_income`・`invalid_action`・`bot_error`): その判断で追加される行動の添字。`spawn` は生まれたユニットの `unit_id` も持つ
+- `base_hit`: 攻撃したユニットを召喚した行動の添字と、そのユニットの `unit_id`(ユニットは内部に生成元 `origin` を持つが、状態・観測には書き出さない)
+- `match_end`: `{"action_seq": None}`

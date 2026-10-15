@@ -57,20 +57,25 @@ class MatchResult:
 
 
 class MockArena:
-    def __init__(self, scenario):
+    def __init__(self, scenario, provenance=False):
         self.sc = scenario
+        self.provenance = provenance  # 真のときだけイベントに由来(cause)を付ける
         self.rng = random.Random(scenario.seed)
         self.tick = 0
         self.money = [scenario.start_money] * 2
         self.income = [10, 10]
         self.base_hp = [scenario.base_hp] * 2
-        self.units = []  # dict: id, owner, type, position, hp
+        self.units = []  # dict: id, owner, type, position, hp, origin(生成元の行動番号。外へは出さない)
         self.next_id = 1
         self.events, self.states, self.actions = [], [], []
         self.damage_dealt = [0, 0]
 
-    def log(self, kind, **kw):
-        self.events.append({"tick": self.tick, "event": kind, **kw})
+    def log(self, kind, cause=None, **kw):
+        """cause はイベントの由来 {"action_seq": int | None, "unit_id"?: int}。provenance のときだけ付ける。"""
+        ev = {"tick": self.tick, "event": kind, **kw}
+        if self.provenance:
+            ev["cause"] = cause if cause is not None else {"action_seq": None}
+        self.events.append(ev)
 
     def observe(self, player):
         mine = [self._pub(u) for u in self.units if u["owner"] == player]
@@ -85,6 +90,7 @@ class MockArena:
         return {"id": u["id"], "type": u["type"], "position": u["position"], "hp": u["hp"]}
 
     def act(self, player, action):
+        seq = len(self.actions)  # この行動が actions に入る添字
         errs = validate_action(action, "battlecats")
         reason = None
         if errs:
@@ -106,8 +112,9 @@ class MockArena:
                 uid = self.next_id
                 self.next_id += 1
                 self.units.append({"id": uid, "owner": player, "type": action["unit"], "position": pos,
-                                   "hp": STATS[action["unit"]][1]})
-                self.log("spawn", player=player, unit=action["unit"], id=uid)
+                                   "hp": STATS[action["unit"]][1], "origin": seq})
+                self.log("spawn", cause={"action_seq": seq, "unit_id": uid}, player=player, unit=action["unit"],
+                         id=uid)
         elif action["action"] == "upgrade_income":
             if self.money[player] < UPGRADE_INCOME_COST:
                 reason = "insufficient_money"
@@ -116,11 +123,11 @@ class MockArena:
             else:
                 self.money[player] -= UPGRADE_INCOME_COST
                 self.income[player] += UPGRADE_INCOME_STEP
-                self.log("upgrade_income", player=player, income=self.income[player])
+                self.log("upgrade_income", cause={"action_seq": seq}, player=player, income=self.income[player])
         self.actions.append({"tick": self.tick, "player": player, "action": action, "valid": reason is None,
                              "reason": reason or "ok"})
         if reason:
-            self.log("invalid_action", player=player, reason=reason)
+            self.log("invalid_action", cause={"action_seq": seq}, player=player, reason=reason)
 
     def step(self):
         self.tick += 1
@@ -139,7 +146,7 @@ class MockArena:
                 real = min(dmg, self.base_hp[tgt])
                 self.base_hp[tgt] -= real
                 self.damage_dealt[u["owner"]] += real
-                self.log("base_hit", player=u["owner"], target_player=tgt, damage=real, hp=self.base_hp[tgt])
+                self.log("base_hit", cause={"action_seq": u["origin"], "unit_id": u["id"]}, player=u["owner"], target_player=tgt, damage=real, hp=self.base_hp[tgt])
 
     def snapshot(self):
         self.states.append({"tick": self.tick, "money": list(self.money), "base_hp": list(self.base_hp),
@@ -191,7 +198,7 @@ class Match:
     def __init__(self, scenario, provenance=False):
         self.scenario = _scenario(scenario)
         self.provenance = provenance
-        self._arena = MockArena(self.scenario)
+        self._arena = MockArena(self.scenario, provenance)
         self._arena.snapshot()
         self._applied = set()      # この tick で行動を適用した陣営
         self._mark = None          # open_decision の時点の (陣営, イベント数, 資金)
@@ -222,7 +229,8 @@ class Match:
         self._mark = (player, len(self._arena.events), self._arena.money[player])
 
     def record_bot_error(self, player, error):
-        self._arena.log("bot_error", player=player, error=f"{type(error).__name__}: {str(error)[:200]}")
+        # 由来はこの判断で追加される行動(stop で打ち切られた場合、その行動は存在しない)
+        self._arena.log("bot_error", cause={"action_seq": len(self._arena.actions)}, player=player, error=f"{type(error).__name__}: {str(error)[:200]}")
 
     def apply(self, player, action):
         if not self.at_decision_point() or player in self._applied:
@@ -272,7 +280,7 @@ class Match:
             extra = {"aborted": True}
         else:
             extra = {"stopped_by": self._stopped_by}
-        a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"], **extra)
+        a.log("match_end", cause={"action_seq": None}, winner=summ["winner"], ticks=summ["ticks"], base_hp=summ["base_hp"], **extra)
         self._result = MatchResult(self.scenario, a.events, a.states, summ, a.actions, self._stopped_by)
         return self._result
 
