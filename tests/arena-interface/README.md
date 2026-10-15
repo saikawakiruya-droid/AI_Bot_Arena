@@ -32,3 +32,4 @@ python -m unittest discover -s tests/arena-interface -p "test_*.py"
 | `test_version.py` | 版の解析と互換判定(`"0.1"`・`"0.0"` は適合、形式違い・MAJOR 違い・新しすぎる MINOR は受け取った値と対応範囲つきで不適合)と、header・summary・ルールボット定義への適用 |
 | `test_state_summary.py` | 状態ログの型(tick が0以上の整数、にゃんこ型のユニットは数値の `position`、クラクラ型のユニットは整数の `x`・`y`)とサマリーの指標の型。同梱リプレイの状態行・サマリーが適合のまま |
 | `test_replay_order.py` | リプレイの行の順序と重複(本体の tick の逆行、header の2重、途中・2重の summary を行番号つきで拒否)。同 tick の state→event、`build_replay` の出力、同梱リプレイは適合 |
+| `test_compat.py` | 互換性の規則: 全形式(入れ子を含む)に未知の項目を足しても検証結果が変わらないこと、既知の追加項目(`aborted`・`match_end` の `base_hp`/`destruction_pct`・header の `scenario`/`map`・ルールの `source`/定義の `name`・`cause`・`operator_notes`)を含むデータの適合 |
