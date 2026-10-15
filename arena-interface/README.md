@@ -14,3 +14,8 @@
 ## ルール
 - 他ノードとのやり取りは `arena-interface` の形式だけを使う。他ノードの内部実装に依存しない
 - 作業の会話ログは `docs/conversation_log/`、意思決定は `docs/decisions.md`(ルート)に残す
+
+## 省略可能な追加項目(後方互換)
+既存の項目を変えずに足す項目。無いデータの検証結果は変わらず、`SCHEMA_VERSION` も変えない。あるときだけ `arena_interface.validate` が形を確かめる。
+- イベントの `cause`(由来): `{"action_seq": int >= 0 | null, "unit_id"?: int, "building_id"?: int}`。`action_seq` は同じ試合の行動の添字(0始まり)、`null` は「行動に由来しない」。`validate_event` が `validate_cause` で検証する(リプレイのイベント行も同様)
+- 観測の `operator_notes`(指示メモ): `[{"tick": int >= 0, "text": str(1〜1000 文字)}]`。`validate_observation` が `validate_operator_notes` で検証する
