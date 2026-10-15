@@ -1,0 +1,4 @@
+{"id": "battlecats-v1", "game": "battlecats",
+ "dev":     {"opponents": ["builtin:idle@1", "builtin:rush@1", "builtin:eco@1"], "scenarios": ["basic", "decisive"], "seeds": [101, 102, 103, 104, 105]},
+ "holdout": {"opponents": ["builtin:random@1", "builtin:rush@1"], "scenarios": ["basic", "decisive"], "seeds": [9001, 9002, 9003, 9004, 9005]},
+ "holdout_reuse_warn": 20}
