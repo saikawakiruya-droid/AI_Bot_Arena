@@ -8,6 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("arena-interface", "game-battlecats/mock", "agent-loop/mock"):
     sys.path.insert(0, str(ROOT / p))
 
+from arena_interface import SCHEMA_VERSION  # noqa: E402
 from arena_interface import validate as v  # noqa: E402
 from agent_mock import AgentMock, Faults, ThresholdPolicy, FixedPolicy, RandomPolicy  # noqa: E402
 from battlecats_mock import run_match, SCENARIOS, Scenario, catalog  # noqa: E402
@@ -180,7 +181,12 @@ class CatalogTests(unittest.TestCase):
 
 
 def baseline_summary(summary):
-    """記録時(契約 0.1)の版に揃えたサマリー。契約の版の更新(0.2: 列挙値の追加)は試合結果の変化ではない。"""
+    """記録時(契約 0.1)の版に揃えたサマリー。契約の版の更新(0.2: 列挙値の追加)は試合結果の変化ではない。
+
+    揃える前に、モックのサマリーが現行の版(SCHEMA_VERSION)を名乗っていることを確かめる。
+    """
+    if summary.get("schema_version") != SCHEMA_VERSION:
+        raise AssertionError(f"summary schema_version {summary.get('schema_version')!r} != {SCHEMA_VERSION!r}")
     return dict(summary, schema_version="0.1")
 
 
