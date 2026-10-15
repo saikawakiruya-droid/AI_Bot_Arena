@@ -29,3 +29,4 @@ python -m unittest discover -s tests/arena-interface -p "test_*.py"
 |---|---|
 | `test_validate.py` | 観測・行動・イベント・状態・サマリー・ルールボット・リプレイの基本の検証と、同梱サンプルの適合(既存) |
 | `test_extensions.py` | 省略可能な追加項目(イベントの `cause`・観測の `operator_notes`)と、追加項目の無いデータの結果が変わらないこと(既存) |
+| `test_version.py` | 版の解析と互換判定(`"0.1"`・`"0.0"` は適合、形式違い・MAJOR 違い・新しすぎる MINOR は受け取った値と対応範囲つきで不適合)と、header・summary・ルールボット定義への適用 |
