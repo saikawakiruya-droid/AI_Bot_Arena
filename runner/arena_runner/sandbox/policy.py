@@ -9,6 +9,7 @@ script を同じプロセスやコンテナ以外の場所で動かす分岐・�
 from __future__ import annotations
 
 import logging
+import threading
 import uuid
 from collections.abc import Iterable
 from typing import Any, Optional
@@ -79,6 +80,28 @@ class BotFactory:
         self.limits = limits
         self.settings = settings
         self.label = label or uuid.uuid4().hex   # 片付け用のラベル値(実行ごとの ID)
+        self._sources: dict[BotRef, str] = {}
+        self._lock = threading.Lock()
+
+    def load_sources(self, refs: Iterable[BotRef]) -> None:
+        """script のソースを呼び出し側のスレッドで読んでおく(保存先は並行実行のスレッドから読まない)。"""
+        for ref in refs:
+            if ref.kind == "script":
+                with self._lock:
+                    if ref in self._sources:
+                        continue
+                source = self.store.get_source(ref)
+                with self._lock:
+                    self._sources[ref] = source
+
+    def _source(self, ref: BotRef) -> str:
+        with self._lock:
+            cached = self._sources.get(ref)
+        if cached is not None:
+            return cached
+        self.load_sources([ref])
+        with self._lock:
+            return self._sources[ref]
 
     def preflight(self, refs: Iterable[BotRef], game: str) -> None:
         """1試合目の前の検査。名前・版の誤りは ConfigError、script を含み Docker が使えなければ
@@ -94,6 +117,7 @@ class BotFactory:
                     raise ConfigError(f"AI生成スクリプトボットの版 {ref} は登録されていません。",
                                       f"`versions {ref.name}` で登録済みの版を確かめてください。")
                 scripts.append(ref)
+        self.load_sources(scripts)
         if not scripts:
             return
         status = self.backend.check()
@@ -109,7 +133,7 @@ class BotFactory:
         if ref.kind == "builtin":
             entry = get_builtin(game, ref.name, ref.version)
             return InProcessBot(entry.factory(seed, seat))
-        source = self.store.get_source(ref)
+        source = self._source(ref)
         spec = ContainerSpec.new(self.label, self.settings)
         try:
             session = self.backend.start(spec)

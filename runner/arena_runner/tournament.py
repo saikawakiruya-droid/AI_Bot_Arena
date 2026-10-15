@@ -7,11 +7,16 @@
 1試合(2.6, 2.7, 5.7, 6.4, 11.2, 11.3): 両陣営のボットを BotFactory で作り(script は陣営ごとに新しいコンテナ)、
 SeatRecorder で包んでエンジンで対戦させ、finally で両方を閉じる。リプレイの検証に失敗した・エンジンが
 例外を出した試合は engine_error を入れた記録にする。holdout はリプレイを書かず、記録にも詳細を含めない。
+
+計画の実行(5.6, 7.3, 11.1): 同時に進めるのは parallelism 件まで。試合を始める前ごとに経過時間を確かめ、
+最大の実行時間を超えていれば新しい試合を始めず truncated=True。記録は index 順に並べる。
 """
 from __future__ import annotations
 
 import logging
 import pathlib
+import time
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
 
@@ -23,7 +28,7 @@ from .errors import ConfigError, LimitExceededError
 from .games import get_game
 from .recorder import SeatRecorder
 from .settings import RunLimits, load_settings
-from .types import BOT_KINDS, BotRef, MatchRecord, MatchSpec, SeatStats
+from .types import BOT_KINDS, BotRef, MatchRecord, MatchSpec, SeatStats, TournamentResult
 
 logger = logging.getLogger("arena_runner")
 
@@ -178,3 +183,39 @@ def _record(spec: MatchSpec, recorders: tuple[SeatRecorder, SeatRecorder], summa
     winner = (summary or {}).get("winner")
     ticks = int((summary or {}).get("ticks") or 0)
     return MatchRecord(spec, winner, ticks, seats, fingerprint, replay_path, engine_error)
+
+
+def run_plan(plan: list[MatchSpec], factory: Any, games: GamesFn, limits: RunLimits,
+             replay_dir: Optional[pathlib.Path], clock: Callable[[], float] = time.monotonic) -> TournamentResult:
+    """計画を実行する。上限の検査は呼び出し側が check_plan_size で1試合目の前に済ませておく。"""
+    limits.validate()
+    load = getattr(factory, "load_sources", None)
+    if load is not None:   # 保存先は呼び出し側のスレッドからだけ読む
+        load({ref for spec in plan for ref in spec.seats})
+    start = clock()
+    records: list[MatchRecord] = []
+    truncated = False
+    pending = list(plan)
+    in_flight: set[Future] = set()
+    with ThreadPoolExecutor(max_workers=int(limits.parallelism), thread_name_prefix="arena-match") as pool:
+        try:
+            while pending or in_flight:
+                while pending and not truncated and len(in_flight) < limits.parallelism:
+                    if clock() - start > limits.max_wall_seconds:
+                        truncated = True
+                        logger.warning("最大の実行時間 %s 秒を超えたため、残り %d 試合を始めずに打ち切ります。",
+                                       limits.max_wall_seconds, len(pending))
+                        break
+                    in_flight.add(pool.submit(run_match_spec, pending.pop(0), factory, games, replay_dir))
+                if truncated:
+                    pending.clear()
+                if not in_flight:
+                    break
+                done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    records.append(fut.result())
+        finally:
+            for fut in in_flight:   # 例外で抜けるときも、始めた試合の終わり(コンテナの片付け)を待つ
+                fut.cancel()
+    records.sort(key=lambda r: r.spec.index)
+    return TournamentResult(records, truncated, clock() - start)
