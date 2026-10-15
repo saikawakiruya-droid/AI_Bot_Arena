@@ -15,6 +15,8 @@ python -m unittest discover -s tests/runner -p "test_*.py"
 ## Docker が必要なテスト
 
 - Docker が無いPCでも、ほぼすべてのテストが動く。コンテナは偽の部品(`fakes.py`)で代替する。
+  - `FakeContainerBackend`・`FakeContainerSession`: 応答・遅延・異常終了・大きすぎる応答をテストが決める。起動の設定と閉じた回数を記録する。`FakeClock` で遅延を実際に待たずに進める。
+  - `FakeCommandRunner`: 外部コマンド(`docker ...`)の結果を登録し、呼ばれた引数と制限時間を記録する。
 - Docker の実地テスト(`test_docker_live.py`)だけは本物の Docker を使う。Docker が使えない(未導入・停止中・イメージ未取得)ときは `unittest.skipUnless` で理由つきで自動的にスキップされ、その他のテストは実行される。
 - 実地テストを動かすには、Docker Desktop を起動し `docker pull python:3.12-slim` を済ませておく。
 
@@ -29,3 +31,4 @@ python -m unittest discover -s tests/runner -p "test_*.py"
 |---|---|
 | `test_bootstrap.py` | パッケージ・下位フォルダの import、契約と両エンジンのモックの読み込み、エンジンの公開名(`run_match`・`Scenario`・`SCENARIOS`・`catalog`)、ルート探索と sys.path の重複なし、CLI の入口と起動スクリプト、保存先が git 管理外、README |
 | `test_settings.py` | 上限の既定値と絶対の上限・正の数でない/上限超過の日本語エラー、サンドボックスの設定の既定値、エンジンの割り当てと設定ファイルでの上書き・壊れた設定ファイルのエラー、版の表記(`builtin:rush@1` / `script:my_bot@3`)の読み書きと不正な表記のエラー、共有の値の型、エラーの文字列が原因と次の操作を含む |
+| `test_sandbox_protocol.py` | コンテナ実行の契約(`ContainerBackend`・`ContainerSession`・`CommandRunner`)の操作、偽の部品(`fakes.py`)が契約のすべての操作を満たすこと、本体のパッケージから偽の部品を import できないこと |
