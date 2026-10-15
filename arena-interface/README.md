@@ -6,10 +6,17 @@
 - 依存: なし
 - 着手順(Wave): 1
 - テスト置き場: `tests/arena-interface/`(プロジェクトから独立。READMEを置く)
-- 状態: 未着手(骨組みのみ)
+- 状態: v0.1 の契約を正式化済み(契約文書 `CONTRACT.md`・版と互換性の方針・検証の補強・サンプル・テスト)
 
 ## 役割
 観測・行動・イベントログ・状態ログ・リプレイ・ボット定義(ルールJSON)の形式を定める。全ノードが依存する契約。実装コードではなく、スキーマ・サンプルJSON・バージョン方針を置く
+
+## 契約文書
+形式の定義・定数の一覧・版と互換性の方針(変更の種類ごとの版の扱い、`schema_version` の受け入れ規則、未知の項目の無視)・HTTP `/decide`・省略可能な追加項目の一覧は、[`CONTRACT.md`](CONTRACT.md) にまとめている。データを作る・読むときはまずこちらを見る。
+
+- パッケージ `arena_interface`: `validate`(形の検証)、`version`(版の解析と互換判定)、`replay`(リプレイの組み立てと JSONL の読み書き)、`http_client`(`POST /decide` の参照クライアント)
+- サンプル `samples/`: 観測・行動・リプレイ・ルールボット定義の例(両ゲーム。すべて検証に適合)。観測とリプレイは `python tests/tools/make_samples.py` でモックから作り直せる
+- テスト: `python -m unittest discover -s tests/arena-interface -p "test_*.py"`(詳細は `tests/arena-interface/README.md`)
 
 ## ルール
 - 他ノードとのやり取りは `arena-interface` の形式だけを使う。他ノードの内部実装に依存しない
@@ -19,3 +26,4 @@
 既存の項目を変えずに足す項目。無いデータの検証結果は変わらず、`SCHEMA_VERSION` も変えない。あるときだけ `arena_interface.validate` が形を確かめる。
 - イベントの `cause`(由来): `{"action_seq": int >= 0 | null, "unit_id"?: int, "building_id"?: int}`。`action_seq` は同じ試合の行動の添字(0始まり)、`null` は「行動に由来しない」。`validate_event` が `validate_cause` で検証する(リプレイのイベント行も同様)
 - 観測の `operator_notes`(指示メモ): `[{"tick": int >= 0, "text": str(1〜1000 文字)}]`。`validate_observation` が `validate_operator_notes` で検証する
+- 全項目の一覧(意味と型、検証の対象かどうか)は `CONTRACT.md` の「12. 省略可能な追加項目」を参照

@@ -1,0 +1,10 @@
+[
+  {"action": "build", "building": "mine", "x": 2, "y": 1},
+  {"action": "build", "building": "tower", "x": 3, "y": 6},
+  {"action": "build", "building": "wall", "x": 4, "y": 6},
+  {"action": "upgrade", "building_id": 3},
+  {"action": "train", "unit": "soldier"},
+  {"action": "train", "unit": "archer"},
+  {"action": "deploy", "unit": "soldier", "x": 2, "y": 5},
+  {"action": "wait"}
+]
