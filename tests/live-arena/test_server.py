@@ -39,6 +39,22 @@ class ReadEndpointsTest(unittest.TestCase):
         page = (helpers.LIVE_DIR / "live_arena" / "static" / "index.html").read_bytes()
         self.assertEqual(body, page)
 
+    def test_damage_page(self):
+        """追補2: /damage でダメージの専用ページ(静的ファイル)を返す。"""
+        page = (helpers.LIVE_DIR / "live_arena" / "static" / "damage.html").read_bytes()
+        for path in ("/damage", "/damage.html", "/damage?decision=t5p0"):
+            with self.subTest(path=path):
+                status, headers, body = self.h.request("GET", path)
+                self.assertEqual(status, 200)
+                self.assertTrue(headers["content-type"].startswith("text/html"))
+                self.assertIn("charset=utf-8", headers["content-type"])
+                self.assertEqual(body, page)
+
+    def test_damage_page_checks_host(self):
+        status, _, body = self.h.request("GET", "/damage", host="evil.example")
+        self.assertEqual(status, 403)
+        self.assertIn("Host", body.decode("utf-8"))
+
     def test_unknown_path_is_404_json(self):
         status, body = self.h.get_json("/api/nothing")
         self.assertEqual(status, 404)

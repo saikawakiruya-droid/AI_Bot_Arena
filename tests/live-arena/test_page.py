@@ -66,7 +66,7 @@ class PageFileTest(unittest.TestCase):
     def test_page_exists_as_single_file(self):
         self.assertTrue(PAGE.is_file(), f"{PAGE.name} がありません")
         static = PAGE.parent
-        self.assertEqual(sorted(p.name for p in static.iterdir() if p.is_file()), ["index.html"])
+        self.assertEqual(sorted(p.name for p in static.iterdir() if p.is_file()), ["damage.html", "index.html"])
 
     def test_no_external_resources(self):
         text = page_text()
@@ -214,6 +214,33 @@ class PageLookTest(unittest.TestCase):
         self.assertIn("@keyframes event-in", text)
 
 
+class MainPageDamageTest(unittest.TestCase):
+    """追補2: メイン画面はダメージを1行ずつ出さず、集計とダメージページへのリンクにする(12.1)。"""
+
+    def test_link_to_damage_page_in_live_story_heading(self):
+        text = page_text()
+        m = re.search(r'<h2><span class="eyebrow">LIVE STORY</span>(.*?)</h2>', text, flags=re.S)
+        self.assertIsNotNone(m)
+        self.assertRegex(m.group(1), r'<a[^>]*id="damage-link"[^>]*href="/damage"')
+        self.assertIn('id="damage-count"', m.group(1))
+        self.assertIn("ダメージ", m.group(1))
+        self.assertIn("件", m.group(1))
+
+    def test_aggregate_links_to_filtered_damage_page(self):
+        text = page_text()
+        self.assertIn('"/damage?decision=" + encodeURIComponent(', text)
+        self.assertIn("LM.damageText(", text)
+
+    def test_damage_event_names_match_contract(self):
+        """ダメージとして扱うイベントは、契約にある攻撃のヒット(hit・base_hit)だけ。"""
+        from arena_interface.validate import EVENTS
+        m = re.search(r"var DAMAGE_EVENTS = (\{[^}]*\});", page_text())
+        self.assertIsNotNone(m, "DAMAGE_EVENTS がありません")
+        names = set(json.loads(m.group(1)))
+        self.assertEqual(names, {"hit", "base_hit"})
+        self.assertEqual(names & (set(EVENTS["battlecats"]) | set(EVENTS["clash"])), names)
+
+
 NODE = shutil.which("node")
 
 MODEL_TEST_JS = r"""
@@ -230,9 +257,9 @@ out.pendingBeforeHeading = LM.groups(m).map(g => [g.id, g.decision ? g.decision.
 LM.add(m, E(4, "decision", 0, "t0p0", {data: {decided_by: "approved", human_involved: true}}));
 LM.add(m, E(5, "decision", 1, "t0p1", {data: {decided_by: "agent"}}));
 LM.add(m, E(6, "event", null, null, {data: {event: {event: "income"}}}));
-LM.add(m, E(7, "event", 1, "t0p0", {data: {event: {event: "hit"}}}));     // 後の tick の由来つきイベント
+LM.add(m, E(7, "event", 1, "t0p0", {data: {event: {event: "death"}}}));   // 後の tick の由来つきイベント
 LM.add(m, E(8, "intervention", 0, null, {data: {type: "note", note_id: 1, text: "x"}}));
-LM.add(m, E(7, "event", 1, "t0p0", {data: {event: {event: "hit"}}}));     // 再送(重複)は無視
+LM.add(m, E(7, "event", 1, "t0p0", {data: {event: {event: "death"}}}));   // 再送(重複)は無視
 LM.add(m, E(9, "agent", 1, "t0p1", {data: {type: "error"}}));
 out.timeline = LM.timeline(m).map(e => e.seq);
 out.groups = LM.groups(m).map(g => [g.id, g.decision ? g.decision.seq : null, g.children.map(c => c.seq)]);
@@ -314,6 +341,58 @@ class PageScriptTest(unittest.TestCase):
         self.assertEqual(out["afterSameReset"], [0, 0, 0])
         self.assertEqual(out["rebuiltAfterSameReset"], [[1, 2], [["t0p0", [2]]]])
         self.assertEqual(out["afterNewMatch"], [0, 0, 0, 0])
+
+
+DAMAGE_MAIN_JS = r"""
+const LM = globalThis.LogModel;
+const m = LM.create();
+const out = {places: []};
+const E = (seq, kind, tick, player, decision_id, data) => ({seq, kind, tick, player, text: kind + seq, decision_id, data});
+const hit = (seq, tick, did, dmg, name) => E(seq, "event", tick, 0, did,
+  {event: {tick, event: name || "hit", player: 0, target_player: 1, damage: dmg, cause: {action_seq: 0, unit_id: 1}}});
+LM.add(m, E(1, "decision", 0, 0, "t0p0", {decided_by: "human"}));
+out.places.push(LM.add(m, hit(2, 7, "t0p0", 10)).where);
+out.places.push(LM.add(m, hit(3, 9, "t0p0", 4, "base_hit")).where);
+LM.add(m, E(4, "event", 9, 1, "t0p0", {event: {event: "death", player: 1, unit: "archer"}}));
+out.places.push(LM.add(m, hit(5, 12, null, 6)).where);          // 行動に由来しないダメージ
+out.dupe = LM.add(m, hit(3, 9, "t0p0", 4, "base_hit"));          // 再送は数えない
+out.lateGroup = LM.add(m, hit(6, 14, "t5p0", 3)).where;           // 見出しより先に届いたダメージ
+out.timeline = LM.timeline(m).map(e => e.seq);
+out.children = LM.group(m, "t0p0").children.map(c => c.seq);
+out.agg = LM.group(m, "t0p0").damage;
+out.aggText = LM.damageText(LM.group(m, "t0p0").damage);
+out.pending = LM.group(m, "t5p0").damage;
+out.unattributed = LM.unattributed(m).map(e => e.seq);
+out.total = LM.damageSummary(m);
+out.lastSeq = m.lastSeq;
+out.isDamage = ["hit", "base_hit", "death", "destroyed", "spawn"].map(n => LM.isDamage({kind: "event", data: {event: {event: n}}}));
+out.isDamageDecision = LM.isDamage({kind: "decision", data: {event: {event: "hit"}}});
+LM.reset(m, 2);
+out.afterReset = [LM.damageSummary(m), LM.groups(m).length];
+console.log(JSON.stringify(out));
+"""
+
+
+class MainPageDamageModelTest(unittest.TestCase):
+    @unittest.skipUnless(NODE, "node が無いので画面の JS の確認を飛ばします")
+    def test_damage_is_aggregated_per_decision(self):
+        model = [b for a, b in scripts(page_text()) if 'id="log-model"' in a]
+        out = json.loads(PageScriptTest.run_node(self, model[0] + DAMAGE_MAIN_JS).strip().splitlines()[-1])
+        self.assertEqual(out["places"], ["damage", "damage", "damage"])
+        self.assertIsNone(out["dupe"])
+        self.assertEqual(out["lateGroup"], "damage")
+        # ダメージは行として出ない(時系列にも行動ごとの子にも、由来しない出来事にも入らない)
+        self.assertEqual(out["timeline"], [1, 4])
+        self.assertEqual(out["children"], [4])
+        self.assertEqual(out["unattributed"], [])
+        self.assertEqual(out["agg"], {"count": 2, "damage": 14, "lastTick": 9})
+        self.assertEqual(out["aggText"], "攻撃 2回・合計 14 ダメージ(最新 tick 9)")
+        self.assertEqual(out["pending"], {"count": 1, "damage": 3, "lastTick": 14})
+        self.assertEqual(out["total"], {"count": 4, "damage": 23})
+        self.assertEqual(out["lastSeq"], 6)
+        self.assertEqual(out["isDamage"], [True, True, False, False, False])
+        self.assertFalse(out["isDamageDecision"])
+        self.assertEqual(out["afterReset"], [{"count": 0, "damage": 0}, 0])
 
 
 if __name__ == "__main__":

@@ -139,7 +139,9 @@ class LiveServer:
 
     def get(self, path, query):
         if path in ("/", "/index.html"):
-            return "page", None
+            return "page", "index.html"
+        if path in ("/damage", "/damage.html"):      # ダメージの専用ページ(design.md 追補2)
+            return "page", "damage.html"
         if path == "/api/options":
             return 200, list_options()
         if path == "/api/state":
@@ -317,7 +319,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         status, data = self.live.get(parts.path, parse_qs(parts.query))
         if status == "page":
-            self._send(200, (self.live.static_dir / "index.html").read_bytes(), "text/html; charset=utf-8")
+            self._send(200, (self.live.static_dir / data).read_bytes(), "text/html; charset=utf-8")
         else:
             self._send_json(status, data)
 

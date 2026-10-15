@@ -271,6 +271,16 @@ ol.entries { margin: 0; padding: 0; list-style: none; }
 .group > .ghead .count { margin-left: auto; color: var(--text-muted); font-family: var(--font-code); font-size: 11.5px; }
 .group.pending > .ghead { border-left-color: var(--line-strong); }
 .group.pending > .ghead .title { color: var(--text-muted); font-style: italic; font-weight: 400; }
+.dmg-agg {
+  display: block; padding: 5px 10px 5px 13px; border-top: 1px solid var(--line); border-left: 3px solid var(--pink);
+  color: var(--pink); font-family: var(--font-code); font-size: 12px; text-decoration: none;
+}
+.dmg-agg:hover { background: rgba(249, 163, 171, 0.08); text-decoration: underline; }
+.damage-link {
+  float: right; margin-top: -2px; padding: 2px 9px; border: 1px solid rgba(249, 163, 171, 0.5); border-radius: 4px;
+  color: var(--pink); font-family: var(--font-code); font-size: 12px; font-weight: 500; text-decoration: none;
+}
+.damage-link:hover { background: rgba(249, 163, 171, 0.1); }
 .group ol.entries { padding-left: 14px; border-top: 1px solid var(--line); }
 .group ol.entries .entry { min-height: 40px; background: rgba(10, 16, 27, 0.35); }
 details.bucket { margin: 8px 0; border: 1px solid var(--line); border-radius: 4px; background: rgba(10, 16, 27, 0.55); }
@@ -453,7 +463,8 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
 
 <div class="col" id="col-log">
   <section class="panel" id="log">
-    <h2><span class="eyebrow">LIVE STORY</span>ログ <span class="meta" id="log-count"></span></h2>
+    <h2><span class="eyebrow">LIVE STORY</span>ログ <span class="meta" id="log-count"></span>
+      <a class="damage-link" id="damage-link" href="/damage" target="_blank" rel="noopener" title="ダメージのログは専用ページで見られます">ダメージ <span id="damage-count">0</span>件 →</a></h2>
     <div class="toolbar">
       <div class="seg" role="group" aria-label="表示の切り替え">
         <button type="button" id="log-view-timeline" aria-pressed="true">時系列</button>
@@ -507,10 +518,12 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
   var HUMAN_INVOLVED = { "human": 1, "approved": 1, "replaced": 1, "changed_to_wait": 1 };
 
   function create() {
-    return { matchId: null, entries: [], seen: {}, lastSeq: 0, groupMap: {}, groupOrder: [], unattributed: [], others: [] };
+    return { matchId: null, entries: [], seen: {}, lastSeq: 0, groupMap: {}, groupOrder: [], unattributed: [], others: [],
+      damage: { count: 0, damage: 0 } };
   }
   function clear(m) {
     m.entries = []; m.seen = {}; m.lastSeq = 0; m.groupMap = {}; m.groupOrder = []; m.unattributed = []; m.others = [];
+    m.damage = { count: 0, damage: 0 };
   }
   // reset の後はサーバーが全件を送り直すので、試合番号が同じでも毎回空にする
   // (サーバーの再起動で番号が振り直されても、送り直された記録を重複として捨てない)
@@ -525,13 +538,35 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
   }
   function ensureGroup(m, id) {
     var g = m.groupMap[id];
-    if (!g) { g = { id: id, decision: null, children: [] }; m.groupMap[id] = g; m.groupOrder.push(id); }
+    if (!g) { g = { id: id, decision: null, children: [], damage: null }; m.groupMap[id] = g; m.groupOrder.push(id); }
     return g;
   }
+  // ダメージ(攻撃のヒット)のイベント。メイン画面では1行ずつ出さず、判断ごとに集計する(追補2)
+  var DAMAGE_EVENTS = { "hit": 1, "base_hit": 1 };
+  function isDamage(e) {
+    return !!(e && e.kind === "event" && e.data && e.data.event && DAMAGE_EVENTS[e.data.event.event]);
+  }
+  function damageText(d) {
+    return d ? "攻撃 " + d.count + "回・合計 " + d.damage + " ダメージ(最新 tick " + d.lastTick + ")" : "";
+  }
+  function damageSummary(m) { return { count: m.damage.count, damage: m.damage.damage }; }
   // 1件を足す。重複(同じ seq)は無視して null。足した先を返す
   function add(m, e) {
     if (!e || typeof e.seq !== "number" || m.seen[e.seq]) return null;
     m.seen[e.seq] = true;
+    if (isDamage(e)) {
+      if (e.seq > m.lastSeq) m.lastSeq = e.seq;
+      var amount = Number(e.data.event.damage) || 0;
+      m.damage.count += 1; m.damage.damage += amount;
+      var dg = null;
+      if (e.decision_id) {
+        dg = ensureGroup(m, e.decision_id);
+        var d = dg.damage || (dg.damage = { count: 0, damage: 0, lastTick: e.tick });
+        d.count += 1; d.damage += amount;
+        if (e.tick > d.lastTick) d.lastTick = e.tick;
+      }
+      return { entry: e, index: -1, where: "damage", group: dg };
+    }
     var index = insertSorted(m.entries, e);
     if (e.seq > m.lastSeq) m.lastSeq = e.seq;
     var place = { entry: e, index: index, where: "others", group: null };
@@ -588,7 +623,8 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
   root.LogModel = {
     DECIDED_BY_TEXT: DECIDED_BY_TEXT, create: create, reset: reset, add: add, timeline: timeline, groups: groups,
     unattributed: unattributed, others: others, group: group, matches: matches,
-    decidedBy: decidedBy, decidedByLabel: decidedByLabel, humanInvolved: humanInvolved, stripKind: stripKind
+    decidedBy: decidedBy, decidedByLabel: decidedByLabel, humanInvolved: humanInvolved, stripKind: stripKind,
+    isDamage: isDamage, damageText: damageText, damageSummary: damageSummary
   };
 })(globalThis);
 </script>
@@ -1090,6 +1126,16 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     var stickT = nearBottom(tbox), stickG = nearBottom(gbox);
     var place = LM.add(model, e);
     if (!place) return;
+    if (place.where === "damage") {   // ダメージは行にせず、判断ごとの集計と件数だけを更新する
+      if (place.group) {
+        var dge = groupEl(place.group);
+        renderDamageLine(place.group);
+        if (!dge.el.parentNode) $("log-groups").appendChild(dge.el);
+        dge.el.hidden = !groupVisible(place.group);
+      }
+      updateLogCounts();
+      return;
+    }
     // 時系列
     var li = entryEl(e, true);
     S.timelineEls[e.seq] = li;
@@ -1131,9 +1177,14 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     var tags = h("span", "tags");
     var count = h("span", "count", "0件");
     head.appendChild(title); head.appendChild(tags); head.appendChild(count);
+    var dmg = h("a", "dmg-agg");
+    dmg.hidden = true;
+    dmg.setAttribute("href", "/damage?decision=" + encodeURIComponent(g.id));
+    dmg.setAttribute("target", "_blank"); dmg.setAttribute("rel", "noopener");
+    dmg.title = "この判断から起きたダメージを専用ページで見る";
     var list = h("ol", "entries");
-    el.appendChild(head); el.appendChild(list);
-    ge = { el: el, title: title, tags: tags, count: count, list: list };
+    el.appendChild(head); el.appendChild(dmg); el.appendChild(list);
+    ge = { el: el, title: title, tags: tags, count: count, list: list, dmg: dmg };
     S.groupEls[g.id] = ge;
     return ge;
   }
@@ -1145,8 +1196,15 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     var t = entryTags(d);
     ge.tags.replaceWith(t); ge.tags = t;
   }
+  function renderDamageLine(g) {
+    var ge = groupEl(g);
+    ge.dmg.textContent = LM.damageText(g.damage) + " →";
+    ge.dmg.hidden = !g.damage;
+  }
   function groupVisible(g) {
     if (g.decision && LM.matches(g.decision, S.filter)) return true;
+    if (g.damage && S.filter.kinds.indexOf("event") >= 0 &&
+        (!g.decision || LM.matches({ kind: "event", player: g.decision.player }, S.filter))) return true;
     return g.children.some(function (c) { return LM.matches(c, S.filter); });
   }
   function updateLogCounts() {
@@ -1156,6 +1214,7 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
     $("log-groups-empty").hidden = LM.groups(model).length > 0;
     $("unattributed-count").textContent = "(" + LM.unattributed(model).length + "件)";
     $("others-count").textContent = "(" + LM.others(model).length + "件)";
+    $("damage-count").textContent = String(LM.damageSummary(model).count);
   }
   function applyFilter() {
     LM.timeline(model).forEach(function (e) { var el = S.timelineEls[e.seq]; if (el) el.hidden = !LM.matches(e, S.filter); });
