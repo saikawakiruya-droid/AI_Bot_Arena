@@ -40,9 +40,14 @@ class BootstrapTests(unittest.TestCase):
             self.assertTrue((root / d).is_dir(), d)
             self.assertEqual(sys.path.count(str(root / d)), 1, d)
 
-    def test_cli_main_does_nothing_yet(self):
+    def test_cli_main_without_command_shows_usage(self):
+        import contextlib
+        import io
         from arena_runner.cli import main
-        self.assertEqual(main([]), 0)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(main([]), 0)
+        self.assertIn("usage", out.getvalue().lower())
 
     def test_run_script_help(self):
         r = subprocess.run([sys.executable, str(RUNNER_DIR / "run.py"), "--help"],
