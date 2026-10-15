@@ -14,6 +14,7 @@ AIエージェントが戦略ゲーム用のボットを作成・操作・改善
 | [minecraft-world](minecraft-world/README.md) / [mock](minecraft-world/mock/README.md) | 子/孫 | Minecraft連携 |
 | [runner](runner/README.md) | 子 | 対戦実行基盤(サンドボックス・トーナメント・評価) |
 | [play-console](play-console/README.md) | 子 | 人間が各ゲームを遊ぶコンソール(疑似プレイ・操作ガイド) |
+| [live-arena](live-arena/README.md) | 子 | ローカルサーバーでのリアルタイム観戦・介入(`python live-arena/live.py` → http://127.0.0.1:8780/) |
 | [integration](integration/README.md) | 子 | 結合・評価 |
 
 ## 参考資料
