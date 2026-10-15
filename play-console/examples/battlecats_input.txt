@@ -1,0 +1,70 @@
+# にゃんこ型の実例の入力スクリプト(1行に1入力。空行と # で始まる行は読み飛ばす)
+# 再生成(リポジトリのルートで):
+#   python play-console/play.py battlecats --scenario basic --max-ticks 200 --autopilot threshold --script play-console/examples/battlecats_input.txt --transcript play-console/examples/battlecats_transcript.txt
+
+# --- tick 0: 判断を消費しない入力 ---
+# ヘルプ(操作一覧・無効になる条件・ルールの要点・盤面の見方)
+help
+# 盤面と状態の再表示
+status
+# 解釈できない入力(知らないコマンド)
+fly
+# 知らないユニットの種類
+spawn dragon
+
+# --- tick 0: 収入アップ(200円)。所持 150円なので無効(資金不足)。無効でも判断は消費される ---
+upgrade_income
+
+# --- tick 5: 弓兵を召喚(150円、成功) ---
+spawn archer
+
+# --- tick 10: 剣士を召喚(50円)。所持 20円なので無効(資金不足) ---
+spawn swordsman
+
+# --- tick 15〜45: 待機(英語・日本語・番号のどれでも同じ) ---
+wait
+待機
+5
+wait
+wait
+wait
+wait
+
+# --- tick 50: 引数を省いて「spawn」だけ入力すると、ユニットの種類を聞かれる ---
+spawn
+盾兵
+
+# --- tick 55〜70: 待機 ---
+wait
+wait
+wait
+wait
+
+# --- tick 75: 番号で選ぶ(1 = 剣士を召喚) ---
+1
+
+# --- tick 80〜170: 収入アップ(200円)が買えるまで待機 ---
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+wait
+
+# --- tick 175: 収入アップ(200円、成功。収入 10→15) ---
+upgrade
+
+# スクリプトはここまで。以降は自動操縦(threshold)が最大tickまで進める

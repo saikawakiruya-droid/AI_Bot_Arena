@@ -1,0 +1,61 @@
+# クラクラ型の実例の入力スクリプト(1行に1入力。空行と # で始まる行は読み飛ばす)
+# 再生成(リポジトリのルートで):
+#   python play-console/play.py clash --max-ticks 100 --autopilot script --script play-console/examples/clash_input.txt --transcript play-console/examples/clash_transcript.txt
+
+# --- tick 0: 判断を消費しない入力 ---
+# ヘルプ(操作一覧・無効になる条件・ルールの要点・盤面の見方)
+help
+# 盤面と状態の再表示
+status
+# 解釈できない入力(知らないコマンド)
+xyz
+# 知らない建物の種類
+build castle 1 1
+
+# --- tick 0: 鉱山を建設(80円、成功。収入が 5 増える) ---
+build mine 2 2
+
+# --- tick 5: 防衛塔を建設(100円)。タウンホール(1,6)の近くに置いて守る ---
+build tower 2 7
+
+# --- tick 10: 自陣の外(x=15)への建設は無効(範囲外)。無効でも判断は消費される ---
+build wall 15 3
+
+# --- tick 15: 鉱山のあるマス(2,2)への建設は無効(占有) ---
+build wall 2 2
+
+# --- tick 20: 訓練していないのに出撃すると無効(訓練済みユニットなし) ---
+deploy soldier 9 5
+
+# --- tick 25: 弓兵を訓練(60円) ---
+train archer
+
+# --- tick 30: 待機(英語・日本語・番号のどれでも同じ。9 = 待機) ---
+待機
+
+# --- tick 35: 兵士を訓練(30円) ---
+train soldier
+
+# --- tick 40: 兵士を出撃(訓練済みの数が1減る。資金は変わらない) ---
+deploy soldier 9 5
+
+# --- tick 45: 引数を省くと1つずつ聞かれる(deploy archer → x → y) ---
+deploy archer
+9
+4
+
+# --- tick 50: 壁を建設(20円) ---
+build wall 3 5
+
+# --- tick 55: 相手の建物(ID 2 = 相手のタウンホール)は強化できない(建物が見つからない) ---
+upgrade 2
+
+# --- tick 60, 65: 待機 ---
+wait
+9
+
+# --- tick 70: 建物IDを省いて強化すると、自分の建物の候補つきで聞かれる(3 = 鉱山、50円) ---
+upgrade
+3
+
+# スクリプトはここまで。以降は自動操縦(script)が最大tickまで進める

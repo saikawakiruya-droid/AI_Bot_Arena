@@ -148,35 +148,35 @@
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_cli.py"` が成功し、`python play-console/play.py battlecats --autopilot threshold --scenario short` が最後まで進んで結果を表示する
   - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 8.1, 8.2, 8.5, 8.7, 9.2_
 
-- [ ] 5. 通しの検証、実例、文書
-- [ ] 5.1 疑似プレイの通しテストを作る
+- [x] 5. 通しの検証、実例、文書
+- [x] 5.1 疑似プレイの通しテストを作る
   - 両ゲーム × 両陣営で、入力スクリプト+自動操縦の疑似プレイが最後まで進み結果が表示されること、スクリプト切れの通知が出て最後まで進むこと、同じ条件の2回のプレイ記録が一致すること、相手を random にしたとき相手の無効な行動が要約に「相手」として出ることを確かめる
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_session.py"` が成功する
   - _Requirements: 5.4, 8.1, 8.2, 8.4, 8.6_
 
-- [ ] 5.2 にゃんこ型の実例(入力スクリプトとプレイ記録)を作る
+- [x] 5.2 にゃんこ型の実例(入力スクリプトとプレイ記録)を作る
   - 先に、実例を README に書く予定のコマンドと同じ条件で再生成し、保存済みのプレイ記録と一致すること、プレイ記録に成功した操作・無効になった操作とその理由・イベント要約・試合結果が含まれることを確かめるテストを書く
   - 入力スクリプトには、召喚の成功、資金不足の失敗、解釈できない入力、ヘルプ、収入アップを含め、決着がつくシナリオ(decisive)で試合結果まで流す。プレイ記録は相対パスで生成し、絶対パスや個人情報を含めない
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_examples.py"` がにゃんこ型について成功する
   - _Requirements: 11.2, 11.3, 11.4_
 
-- [ ] 5.3 クラクラ型の実例(入力スクリプトとプレイ記録)を作る
+- [x] 5.3 クラクラ型の実例(入力スクリプトとプレイ記録)を作る
   - 5.2 と同じテストをクラクラ型に加える
   - 入力スクリプトには、鉱山の建設、自陣の外への建設(範囲外)、建物のある座標への建設(占有)、訓練、訓練なしの出撃(訓練済みユニットなし)、出撃、強化、引数を促される入力を含め、最大tickを短くして試合結果まで流す
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_examples.py"` が両ゲームについて成功する
   - _Requirements: 11.2, 11.3, 11.4_
 
-- [ ] 5.4 操作ガイド(`play-console/README.md`)を書く
+- [x] 5.4 操作ガイド(`play-console/README.md`)を書く
   - 役割・依存・テスト置き場、起動方法(起動スクリプトと `python -m`)、オプションと既定値、対話モードと疑似プレイモードの使い方、各ゲームの操作一覧(番号・コマンド・引数・コスト)、無効になる条件(全無効理由の日本語説明)、画面の見方(盤面の記号・凡例)、PowerShell での文字コード設定とプレイ記録の保存方法、実例の再生成コマンドを日本語で書く
   - 完了条件: README の実例再生成コマンドが 5.2・5.3 のテストの条件と一致し、README のコストの値がカタログと一致する(目視で確認し、`python -m unittest discover -s tests/play-console -p "test_examples.py"` が成功したまま)
   - _Requirements: 1.4, 11.1_
 
-- [ ] 5.5 テスト置き場の README を書く
+- [x] 5.5 テスト置き場の README を書く
   - `tests/play-console/README.md` に、テストの対象、ファイルごとの内容、実行方法(`python -m unittest discover -s tests/play-console -p "test_*.py"`)、プロジェクトから独立して実行できることを書く。`tests/README.md` に `tests/play-console/` を追記する
   - 完了条件: README のコマンドをそのまま実行して全件成功する
   - _Requirements: 11.5_
 
-- [ ] 5.6 全体の回帰確認
+- [x] 5.6 全体の回帰確認
   - すべてのテストフォルダ(契約、両モック、ダミーエージェント、表示モック、play-console)を実行し、既存のテストが壊れていないことを確かめる
   - 完了条件: `python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"`、`python -m unittest discover -s tests/game-clash_mock -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/arena-interface -p "test_*.py"`、`python -m unittest discover -s tests/minecraft-world_mock -p "test_*.py"` がすべて成功する
   - _Requirements: 10.4, 10.5, 12.4_
