@@ -9,14 +9,14 @@
   - 完了条件: README があり、`python -m unittest discover -s tests/arena-interface -p "test_*.py"` が全件成功する(基準 23 件)
   - _Requirements: 12.2, 12.3_
 
-- [ ] 2. 版と互換性の方針
+- [x] 2. 版と互換性の方針
 - [x] 2.1 版の解析と互換判定を1か所に用意する
   - 先に、`"0.1"`・`"0.0"` を適合、`"0.2"`・`"1.0"`・`"0.1.0"`・`"1"`・`"x"`・`" 0.1"`・数値の 0.1・null を不適合とし、不適合の理由に受け取った値と対応する範囲が入ることを確かめるテストを書く(現状は判定が無いため失敗する)
   - 現行の版を唯一の正として、`"MAJOR.MINOR"` の解析、MAJOR が同じで MINOR が現行以下なら適合とする判定、理由の文字列を返す確認を用意する
   - 完了条件: `python -m unittest discover -s tests/arena-interface -p "test_version.py"` が成功し、現行の版の値は `"0.1"` のまま
   - _Requirements: 10.1, 10.5, 10.6_
 
-- [ ] 2.2 リプレイのヘッダー・サマリー・ルールボット定義の版を同じ規則で確かめる
+- [x] 2.2 リプレイのヘッダー・サマリー・ルールボット定義の版を同じ規則で確かめる
   - 先に、3か所それぞれで `"0.2"`・`"1.0"`・形式違いが不適合になり、`"0.1"` が適合のままであることを確かめるテストを書く(サマリーとルールボットは現状は値を見ないため失敗する)
   - ヘッダーの完全一致の確認を新しい判定に置き換え、サマリーとルールボット定義にも同じ判定を加える
   - 完了条件: `python -m unittest discover -s tests/arena-interface -p "test_version.py"` と `python -m unittest discover -s tests/arena-interface -p "test_*.py"` が全件成功する

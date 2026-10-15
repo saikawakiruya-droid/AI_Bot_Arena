@@ -3,7 +3,8 @@
 各 validate_* は、エラー文字列のリストを返す(空なら適合)。assert_valid で例外化できる。
 形式のみを見る。資金などのゲーム状態に依存する検証(有効/無効の判定)はエンジンの責務。
 """
-from . import SCHEMA_VERSION
+from . import SCHEMA_VERSION  # noqa: F401  (公開名として残す)
+from .version import check_schema_version
 
 GAMES = ("battlecats", "clash")
 UNITS = {
@@ -218,6 +219,7 @@ def validate_summary(sm, game="battlecats"):
                "invalid_action_rate", "damage_dealt", "money"), errs, "summary")
     if errs:
         return errs
+    errs += check_schema_version(sm["schema_version"], "summary")
     if sm["game"] != game:
         errs.append(f"summary: game must be '{game}'")
     if sm["winner"] not in (None, 0, 1):
@@ -239,8 +241,7 @@ def validate_replay_line(line, game=None):
         errs = []
         _need(line, ("schema_version", "game", "seed"), errs, "replay header")
         if not errs:
-            if line["schema_version"] != SCHEMA_VERSION:
-                errs.append(f"replay header: schema_version must be {SCHEMA_VERSION}")
+            errs += check_schema_version(line["schema_version"], "replay header")
             if line["game"] not in GAMES:
                 errs.append("replay header: unknown game")
             else:
@@ -277,9 +278,10 @@ def validate_rule_bot(doc):
     _need(doc, ("schema_version", "game", "rules"), errs, "rule bot")
     if errs:
         return errs
+    errs += check_schema_version(doc["schema_version"], "rule bot")
     game = doc["game"]
     if game not in GAMES:
-        return ["rule bot: unknown game"]
+        return errs + ["rule bot: unknown game"]
     for i, r in enumerate(doc["rules"]):
         w = f"rule[{i}]"
         if not isinstance(r, dict) or "when" not in r or "do" not in r:
