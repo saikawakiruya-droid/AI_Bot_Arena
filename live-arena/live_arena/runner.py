@@ -7,8 +7,14 @@
 - 速さ: 1x = 1秒あたり5tick。待ち時間は running のときだけ入れる(stepping・to_decision・最速は待たない)。
   tick の時刻は「基準の時刻と tick」から計算し、一時停止・判断待ち・速さの変更の後は基準を取り直す
   (遅れを取り戻すための連続実行をしない)。
+- 承認の提案が届くと自動で一時停止(理由は承認)し、選択で承認待ちが無くなれば元の再生状態に戻す。
+  利用者が明示的に一時停止した場合は戻さない(4.2, 4.5)。
+- 試合が終わると(打ち切りを含む)一度だけ Store で保存し、保存先か失敗の理由を system ログと
+  画面用の状態に載せる(9.5, 9.6)。試合スレッドの予期しない例外は「内部エラー」として記録し、
+  試合を打ち切って保存を試みる(サーバーは落とさない)。
 - 依存の向き: runner は broker を import しない(on_new_match / on_state で渡される)。
 """
+import datetime
 import queue
 import threading
 from dataclasses import dataclass, field
@@ -19,6 +25,7 @@ from .decisions import NoPendingApproval
 from .games import get_live_game
 from .logbook import LogBook
 from .session import ArenaSession, NoReservation
+from .store import save_match
 
 RUN_STATES = ("idle", "paused", "running", "stepping", "to_decision", "holding", "finished")
 _ACTIVE = ("running", "stepping", "to_decision")
@@ -65,17 +72,19 @@ _CLOSE = object()
 
 class MatchRunner:
     def __init__(self, clock, on_new_match: Callable[[int, LogBook], None], on_state: Callable[[dict], None],
-                 out_dir, make_agents: Optional[Callable[[MatchConfig], list]] = None):
+                 out_dir, make_agents: Optional[Callable[[MatchConfig], list]] = None,
+                 now_label: Optional[Callable[[], str]] = None):
         """on_new_match / on_state は SseBroker の attach / publish_state を渡す。
 
         make_agents を与えると、試合ごとに設定のエージェントの代わりに make_agents(config) の
-        2体を使う(テスト用)。
+        2体を使う(テスト用)。now_label は保存先のフォルダ名の先頭(既定は現在の日時)。
         """
         self._clock = clock
         self._on_new_match = on_new_match
         self._on_state = on_state
         self._out_dir = out_dir
         self._make_agents = make_agents
+        self._now_label = now_label or (lambda: datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
         self._inbox = queue.Queue()
         self._wake = threading.Event()
         self._thread = None
@@ -87,6 +96,9 @@ class MatchRunner:
         self._state = "idle"
         self._holding = False
         self._pause_reason = None
+        self._resume_to = None          # 承認で自動一時停止したときの元の再生状態
+        self._saved = None
+        self._save_error = None
         self._speed = DEFAULT_SPEED
         self._base_time = 0.0
         self._base_tick = 0
@@ -132,9 +144,13 @@ class MatchRunner:
     def _loop(self):
         while True:
             self._wake.clear()
-            if not self._drain():
-                break
-            timeout = self._progress()
+            try:
+                if not self._drain():
+                    break
+                timeout = self._progress()
+            except Exception as e:  # 予期しない例外: 記録して打ち切り、スレッドは続ける
+                self._internal_error(e)
+                timeout = None
             self._publish_if_dirty()
             if timeout == 0:
                 continue
@@ -152,9 +168,16 @@ class MatchRunner:
             if item is _CLOSE:
                 return False
             if isinstance(item, _Pending):
-                item.result = self._handle(item.cmd)
-                self._publish()
-                item.done.set()
+                try:
+                    item.result = self._handle(item.cmd)
+                except Exception as e:
+                    item.result = CommandResult(False, f"内部エラー: {type(e).__name__}: {e}", 500)
+                    self._internal_error(e)
+                finally:
+                    if item.result is None:
+                        item.result = CommandResult(False, "内部エラー", 500)
+                    self._publish()
+                    item.done.set()
             elif isinstance(item, _Reply):
                 self._on_reply(item)
 
@@ -162,8 +185,10 @@ class MatchRunner:
         s = self._session
         if s is None or item.match_id != self._match_id or self._state == "finished":
             return   # 終わった試合への応答は捨てる
-        s.handle_reply(item.reply, self._clock.now())
+        event = s.handle_reply(item.reply, self._clock.now())
         self._dirty = True
+        if event is not None:
+            self._auto_pause([event])
 
     def _progress(self):
         """進められるだけ進める。次に待つ秒数(0 ならすぐ次へ、None なら起こされるまで)を返す。"""
@@ -175,10 +200,13 @@ class MatchRunner:
             self._complete()
             return None
         if s.at_decision_point() and not s.decision_open():
-            s.open_decision_point(now)
+            events = s.open_decision_point(now)
             self._dirty = True
             if self._state == "to_decision":
                 self._pause("decision_point")
+                return None
+            self._auto_pause(events)
+            if self._state not in _ACTIVE:
                 return None
         if s.decision_open():
             if not s.try_resolve(now):
@@ -216,16 +244,76 @@ class MatchRunner:
         self._state = "paused"
         self._pause_reason = reason
         self._holding = False
+        self._resume_to = None
         self._dirty = True
 
+    def _auto_pause(self, events):
+        """承認の提案で自動一時停止する(4.2)。一時停止中なら何もしない(利用者の一時停止を保つ)。"""
+        if events and self._state in _ACTIVE:
+            previous = self._state
+            self._pause("approval")
+            self._resume_to = previous
+
+    def _pending_approvals(self, s):
+        return any(a is not None for a in s.coordinator.approvals(self._clock.now()))
+
     def _complete(self):
-        """試合の終了処理(打ち切りを含む)。"""
+        """試合の終了処理(打ち切りを含む)と一度だけの保存。"""
         s = self._session
         self._state = "finished"
         self._holding = False
         self._pause_reason = None
+        self._resume_to = None
         self._dirty = True
-        s.finish()
+        try:
+            s.finish()
+        except Exception as e:
+            self._save_failed(s, f"試合の終了処理に失敗しました({type(e).__name__}: {e})")
+            s.close()
+            return
+        self._save(s)
+
+    def _save(self, s):
+        try:
+            paths = save_match(self._out_dir, s.export(), self._now_label())
+        except OSError as e:
+            self._save_failed(s, f"保存先に書き込めませんでした({type(e).__name__}: {e})")
+            return
+        except ValueError as e:
+            self._save_failed(s, f"リプレイが契約に合わないため保存しませんでした({e})")
+            return
+        except Exception as e:
+            self._save_failed(s, f"保存中に予期しないエラーが起きました({type(e).__name__}: {e})")
+            return
+        self._saved = str(paths.folder)
+        s.log.append("system", s.tick, None, f"試合ログとリプレイを保存しました: {paths.folder}", None,
+                     {"type": "saved", "folder": str(paths.folder), "log": str(paths.log),
+                      "replay": str(paths.replay)})
+
+    def _save_failed(self, s, reason):
+        self._save_error = reason
+        s.log.append("system", s.tick, None, f"試合ログとリプレイを保存できませんでした: {reason}", None,
+                     {"type": "save_failed", "error": reason})
+
+    def _internal_error(self, exc):
+        """予期しない例外を「内部エラー」として記録し、試合を打ち切って保存を試みる。"""
+        s = self._session
+        self._dirty = True
+        if s is None:
+            return
+        reason = f"{type(exc).__name__}: {exc}"
+        try:
+            s.log.append("system", s.tick, None, f"内部エラー: {reason}。試合を打ち切ります", None,
+                         {"type": "internal_error", "error": reason})
+        except Exception:
+            pass
+        if self._state == "finished":
+            return
+        try:
+            s.end()
+        except Exception:
+            pass
+        self._complete()
 
     # ---- 命令 ----
 
@@ -270,13 +358,14 @@ class MatchRunner:
                                lambda reply, m=match_id: self._post(_Reply(m, reply)), agents=agents)
         self._match_id, self._session = match_id, session
         self._state, self._holding, self._pause_reason = "paused", False, None
+        self._resume_to, self._saved, self._save_error = None, None, None
         self._speed = config.speed
         self._rebase()
         self._on_new_match(match_id, log)
         return {"match_id": match_id}
 
     def _cmd_pause(self, s, args):
-        if self._state == "paused":
+        if self._state == "paused" and self._pause_reason != "approval":
             raise _Conflict("すでに一時停止しています")
         self._pause("user")
         s.log_intervention("pause", {})
@@ -288,7 +377,7 @@ class MatchRunner:
     def _cmd_resume(self, s, args):
         if self._state != "paused":
             raise _Conflict("一時停止していません")
-        self._state, self._pause_reason = "running", None
+        self._state, self._pause_reason, self._resume_to = "running", None, None
         self._rebase()
         s.log_intervention("resume", {})
 
@@ -325,6 +414,13 @@ class MatchRunner:
     def _cmd_cancel_reservation(self, s, args):
         s.cancel_reservation(args.get("player"))
 
+    def _cmd_approval(self, s, args):
+        s.approve(args.get("player"), args.get("choice"), args.get("action"), self._clock.now())
+        if (self._state == "paused" and self._pause_reason == "approval" and self._resume_to is not None
+                and not self._pending_approvals(s)):
+            self._state, self._pause_reason, self._resume_to = self._resume_to, None, None   # 元の再生状態へ(4.5)
+            self._rebase()
+
     def _cmd_note(self, s, args):
         return {"note_id": s.add_note(args.get("player"), args.get("text"))}
 
@@ -349,7 +445,8 @@ class MatchRunner:
             snap = self._idle_snapshot()
         else:
             snap = self._session.snapshot({"match_id": self._match_id, "run_state": self._run_state(),
-                                           "pause_reason": self._pause_reason, "speed": self._speed})
+                                           "pause_reason": self._pause_reason, "speed": self._speed,
+                                           "saved": self._saved, "save_error": self._save_error})
         with self._lock:
             self._snapshot = snap
         try:
@@ -363,5 +460,5 @@ _HANDLERS = {
     "next_decision": MatchRunner._cmd_next_decision, "end": MatchRunner._cmd_end,
     "speed": MatchRunner._cmd_speed, "mode": MatchRunner._cmd_mode, "operator": MatchRunner._cmd_operator,
     "reserve": MatchRunner._cmd_reserve, "cancel_reservation": MatchRunner._cmd_cancel_reservation,
-    "note": MatchRunner._cmd_note,
+    "approval": MatchRunner._cmd_approval, "note": MatchRunner._cmd_note,
 }
