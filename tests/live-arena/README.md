@@ -22,3 +22,5 @@ python -m unittest discover -s tests/live-arena -p "test_*.py"
 | ファイル | 確かめること |
 |---|---|
 | `test_bootstrap.py` | パッケージの import で play-console・両エンジン・ダミーエージェントを読み込める、起動スクリプト、`.gitignore`、README、`GatedAgent` |
+| `test_config.py` | 速度表(1x=5tick/秒、既定 1x)、試合設定の検証、存在しない名前・自分のPC以外の URL の日本語エラー |
+| `test_clock.py` | テスト用時計(期限つきの待ちは時刻を進めて即座に戻る、期限なしは起こされるまで戻らない)と壁時計 |
