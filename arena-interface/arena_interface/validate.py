@@ -280,10 +280,21 @@ def validate_replay_line(line, game=None):
 
 
 def validate_replay(lines):
-    errs, game = [], None
+    errs, game, last_tick = [], None, None
+    last = len(lines) - 1
     for i, line in enumerate(lines):
         e, game = validate_replay_line(line, game)
         errs += [f"line {i + 1}: {x}" for x in e]
+        t = line.get("type") if isinstance(line, dict) else None
+        if t == "header" and i != 0:
+            errs.append(f"line {i + 1}: replay: header must appear only once, as the first line")
+        elif t == "summary" and i != last:
+            errs.append(f"line {i + 1}: replay: summary must appear only once, as the last line")
+        elif t in ("state", "event") and _int(line.get("tick")):
+            if last_tick is not None and line["tick"] < last_tick:
+                errs.append(f"line {i + 1}: replay: tick {line['tick']} is smaller than the previous tick {last_tick}")
+            else:
+                last_tick = line["tick"]
     if not lines or lines[0].get("type") != "header":
         errs.append("replay: first line must be header")
     if not lines or lines[-1].get("type") != "summary":

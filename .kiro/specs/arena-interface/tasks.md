@@ -35,7 +35,7 @@
   - 完了条件: `python -m unittest discover -s tests/arena-interface -p "test_state_summary.py"` が成功し、全件の実行でも既存テストが成功する
   - _Requirements: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 10.8, 12.1_
 
-- [ ] 3.3 リプレイの行の順序と重複を確かめる
+- [x] 3.3 リプレイの行の順序と重複を確かめる
   - 先に、本体の tick の逆行、ヘッダーの2重、途中にあるサマリー、サマリーの2重を行番号つきの理由で拒否し、同じ tick の state→event や、組み立て関数で作ったリプレイ・同梱リプレイが適合のままであることを確かめるテストを書く
   - リプレイ全体の検証に、ヘッダー・サマリーの位置と回数、本体の tick が減らないことの確認を加える
   - 完了条件: `python -m unittest discover -s tests/arena-interface -p "test_replay_order.py"` が成功し、全件の実行でも既存テストが成功する
