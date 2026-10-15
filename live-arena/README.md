@@ -29,7 +29,11 @@
 python live-arena/live.py [--port 8780] [--out <保存先>]
 ```
 
-または `live-arena/` で `python -m live_arena`。起動後に表示されるアドレス(`http://127.0.0.1:<port>/`)をブラウザで開く(サーバーと画面は実装中)。
+または `live-arena/` で `python -m live_arena`。起動後に表示されるアドレス(`http://127.0.0.1:<port>/`)をブラウザで開く。止めるには Ctrl+C。
+
+- `--port`: 待ち受けポート(既定 8780、`0` で空きポート)。使用中なら日本語の理由を表示して終了コード 2 で終わる。
+- `--out`: 試合ログ・リプレイの保存先。
+- 待ち受けは 127.0.0.1 だけ。認証はないので、ネットワーク越しに公開しないこと。
 
 試合ログとリプレイの既定の保存先は `live-arena/runs/`(git 管理外)。
 
@@ -46,7 +50,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/__init__.py` | パッケージの入口(`main` を公開) |
 | `live_arena/__main__.py` | `python -m live_arena` の入口 |
 | `live_arena/bootstrap.py` | リポジトリのルートを探して play-console と各ノードを読み込めるようにする |
-| `live_arena/cli.py` | 引数の解釈と起動表示 |
+| `live_arena/cli.py` | 引数の解釈(`--port`・`--out`)、サーバーの起動と日本語の起動表示(アドレス、認証なし・このPCの中だけ)、ポート使用中は終了コード 2 |
 | `live_arena/config.py` | 試合設定の型(MatchConfig など)・速度表・JSON からの検証(日本語のエラー) |
 | `live_arena/clock.py` | 時刻と待機の差し替え口(RealClock / テスト用 FakeClock) |
 | `live_arena/games.py` | ゲームごとの部品の束(play-console のゲーム定義 + エンジンの `Match`) |
