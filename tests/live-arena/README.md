@@ -24,3 +24,4 @@ python -m unittest discover -s tests/live-arena -p "test_*.py"
 | `test_bootstrap.py` | パッケージの import で play-console・両エンジン・ダミーエージェントを読み込める、起動スクリプト、`.gitignore`、README、`GatedAgent` |
 | `test_config.py` | 速度表(1x=5tick/秒、既定 1x)、試合設定の検証、存在しない名前・自分のPC以外の URL の日本語エラー |
 | `test_clock.py` | テスト用時計(期限つきの待ちは時刻を進めて即座に戻る、期限なしは起こされるまで戻らない)と壁時計 |
+| `test_texts.py` | 観戦者視点(先手/後手)の日本語: 全イベント種別・行動・判断(誰が決めたか)・介入・由来・結果、play-console と同じ名前・無効理由・盤面、状態の行 |
