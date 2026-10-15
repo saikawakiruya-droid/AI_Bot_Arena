@@ -1,0 +1,31 @@
+# tests/arena-interface
+
+共通の契約 `arena-interface`(観測・行動・イベント・状態・サマリー・リプレイ・ルールボット定義・HTTP `/decide`・省略可能な追加項目・版と互換性の方針)のテスト。プロジェクトから独立して分離できるよう、テストはこのフォルダに置く。
+
+## 方針
+
+- 対象は `arena-interface/` の契約(`arena_interface` パッケージ・サンプル・契約文書)だけ
+- 他ノード(ゲームエンジン・エージェント・表示・play-console・live-arena など)のパッケージを import しない
+- 標準ライブラリ(`unittest`・`json`・`http.server` など)だけを使い、外部ネットワークに接続しない
+- 既存の `test_validate.py`・`test_extensions.py` は変更しない(補強前の挙動の基準)
+
+## 実行方法
+
+リポジトリのルートで:
+
+```
+python -m unittest discover -s tests/arena-interface -p "test_*.py"
+```
+
+1ファイルずつ実行するときは `-p` にファイル名を指定する(例: `-p "test_validate.py"`)。
+
+## 基準
+
+補強前(spec `arena-interface` の着手時点)の全件: **23 件成功**(`test_validate.py`・`test_extensions.py`)。補強後もこの 23 件は変更せず、成功し続けることを確かめる。
+
+## 各テストファイルの役割
+
+| ファイル | 確かめること |
+|---|---|
+| `test_validate.py` | 観測・行動・イベント・状態・サマリー・ルールボット・リプレイの基本の検証と、同梱サンプルの適合(既存) |
+| `test_extensions.py` | 省略可能な追加項目(イベントの `cause`・観測の `operator_notes`)と、追加項目の無いデータの結果が変わらないこと(既存) |
