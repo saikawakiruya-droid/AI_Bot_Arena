@@ -7,6 +7,9 @@
 - 速さ: 1x = 1秒あたり5tick。待ち時間は running のときだけ入れる(stepping・to_decision・最速は待たない)。
   tick の時刻は「基準の時刻と tick」から計算し、一時停止・判断待ち・速さの変更の後は基準を取り直す
   (遅れを取り戻すための連続実行をしない)。
+- リアルタイム+最速: 判断点を開く前に、前の判断点で送った依頼の応答を壁時計で最大
+  MAX_SPEED_REPLY_WAIT_S 秒だけ待つ(届けばすぐ進む)。待たないと試合スレッドがエージェントの
+  スレッドより先に進み、応答がすべて遅延の待機になるため。テスト用時計の時刻は進めない。
 - 承認の提案が届くと自動で一時停止(理由は承認)し、選択で承認待ちが無くなれば元の再生状態に戻す。
   利用者が明示的に一時停止した場合は戻さない(4.2, 4.5)。
 - 試合が終わると(打ち切りを含む)一度だけ Store で保存し、保存先か失敗の理由を system ログと
@@ -17,6 +20,7 @@
 import datetime
 import queue
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -29,6 +33,7 @@ from .store import save_match
 
 RUN_STATES = ("idle", "paused", "running", "stepping", "to_decision", "holding", "finished")
 _ACTIVE = ("running", "stepping", "to_decision")
+MAX_SPEED_REPLY_WAIT_S = 0.2   # リアルタイム+最速で、1つの判断点の前に応答を待つ壁時計の上限
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,7 @@ class MatchRunner:
         self._state = "idle"
         self._holding = False
         self._pause_reason = None
+        self._reply_wait = None         # (tick, 壁時計の期限): リアルタイム+最速で応答を待つ判断点
         self._resume_to = None          # 承認で自動一時停止したときの元の再生状態
         self._saved = None
         self._save_error = None
@@ -123,9 +129,19 @@ class MatchRunner:
         return pending.result
 
     def snapshot(self) -> dict:
-        """最新の画面用の状態(試合スレッドが作ったもの。書き換えないこと)。"""
+        """最新の画面用の状態(試合スレッドが作ったもの。書き換えないこと)。
+
+        承認待ちの残り時間(approvals[].remaining_s)は、作った時点ではなく読んだ時点の時計で計算し直す。
+        """
         with self._lock:
-            return self._snapshot
+            snap = self._snapshot
+        approvals = snap.get("approvals")
+        if not approvals or all(a is None or a.get("deadline") is None for a in approvals):
+            return snap
+        now = self._clock.now()
+        fresh = [a if a is None or a.get("deadline") is None
+                 else dict(a, remaining_s=max(0.0, a["deadline"] - now)) for a in approvals]
+        return dict(snap, approvals=fresh)
 
     def close(self):
         """試合スレッドを止める(進行中の試合のエージェントの呼び出しも閉じる)。"""
@@ -200,6 +216,8 @@ class MatchRunner:
             self._complete()
             return None
         if s.at_decision_point() and not s.decision_open():
+            if self._wait_replies_at_max_speed(s):
+                return 0
             events = s.open_decision_point(now)
             self._dirty = True
             if self._state == "to_decision":
@@ -235,6 +253,20 @@ class MatchRunner:
             self._pause("step")
             return None
         return 0
+
+    def _wait_replies_at_max_speed(self, s):
+        """リアルタイム+最速の判断点の前で、応答を壁時計で少しだけ待つ。待ったら True(受信箱を処理し直す)。"""
+        if not (self._state == "running" and self._speed == "max" and s.mode == "realtime"
+                and s.awaiting_replies()):
+            self._reply_wait = None
+            return False
+        if self._reply_wait is None or self._reply_wait[0] != s.tick:
+            self._reply_wait = (s.tick, time.monotonic() + MAX_SPEED_REPLY_WAIT_S)
+        remaining = self._reply_wait[1] - time.monotonic()
+        if remaining <= 0:
+            return False
+        self._wake.wait(remaining)   # 応答(受信箱への投函)か命令で起きる
+        return True
 
     def _rebase(self):
         self._base_time = self._clock.now()

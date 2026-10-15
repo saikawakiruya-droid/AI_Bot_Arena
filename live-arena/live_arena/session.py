@@ -136,6 +136,10 @@ class ArenaSession:
     def next_deadline(self):
         return self.coordinator.next_deadline()
 
+    def awaiting_replies(self):
+        """エージェントへの依頼のうち、次の判断点で使える応答をまだ待っているものがあれば True。"""
+        return self.coordinator.awaiting_replies()
+
     def advance_tick(self):
         """1tick 進め、その tick のイベントを由来つきでログへ書く。"""
         self.match.advance()
@@ -261,8 +265,14 @@ class ArenaSession:
         run_info = dict(run_info or {})
         obs = self._observations or [self.match.observe(0), self.match.observe(1)]
         approvals = []
-        for a in self.coordinator.approvals(self.clock.now()):
-            approvals.append(None if a is None else dict(a, proposal_text=action_text(self.name, a["proposal"])))
+        now = self.clock.now()
+        for a in self.coordinator.approvals(now):
+            if a is None:
+                approvals.append(None)
+                continue
+            # deadline は承認期限の時計の時刻(期限なしは None)。読む側が remaining_s を計算し直せるように載せる
+            deadline = None if a["remaining_s"] is None else now + a["remaining_s"]
+            approvals.append(dict(a, proposal_text=action_text(self.name, a["proposal"]), deadline=deadline))
         info = {"run_state": run_info.get("run_state", "paused"), "speed": run_info.get("speed", self.speed),
                 "mode": self.mode, "tick": self.tick, "max_ticks": self.scenario.max_ticks}
         result = None

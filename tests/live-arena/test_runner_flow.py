@@ -100,6 +100,23 @@ class ApprovalTest(unittest.TestCase):
         snap = h.runner.snapshot()
         self.assertEqual((snap["run_state"], snap["pause_reason"], snap["tick"]), ("paused", "user", 0))
 
+    def test_remaining_time_is_computed_when_state_is_read(self):
+        h = Harness(self, gated=True)
+        h.start(max_ticks=10, operators=("agent_approval", "agent"), approval={"timeout_s": 10})
+        agents = h.agents[-1]
+        self.assertTrue(h.submit("next_decision").ok)        # 判断点で止め、テスト用時計を進めない
+        h.wait_state("paused", pause_reason="decision_point")
+        agents[1].release(WAIT)
+        agents[0].release(SPAWN)
+        snap = h.wait_for(lambda s: s["approvals"][0] is not None)
+        self.assertAlmostEqual(snap["approvals"][0]["remaining_s"], 10.0)
+        self.assertAlmostEqual(snap["approvals"][0]["deadline"], 10.0)
+        h.clock.advance(4.0)                                  # 状態の配信が無くても、読むたびに残り時間が減る
+        self.assertAlmostEqual(h.runner.snapshot()["approvals"][0]["remaining_s"], 6.0)
+        h.clock.advance(7.0)
+        self.assertEqual(h.runner.snapshot()["approvals"][0]["remaining_s"], 0.0)
+        self.assertAlmostEqual(snap["approvals"][0]["remaining_s"], 10.0)   # 以前に読んだ辞書は書き換えない
+
     def test_approval_without_proposal_is_409(self):
         h = Harness(self)
         h.start()
