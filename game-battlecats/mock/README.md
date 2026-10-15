@@ -15,3 +15,12 @@ arena-interface に従う最小のダミーエンジン(固定シナリオ・簡
 ## ルール
 - 他ノードとのやり取りは `arena-interface` の形式だけを使う。他ノードの内部実装に依存しない
 - 作業の会話ログは `docs/conversation_log/`、意思決定は `docs/decisions.md`(ルート)に残す
+
+## 段階実行の試合オブジェクト `Match`
+`battlecats_mock.Match(scenario, provenance=False)` は、判断1回・1tickずつ進められる試合。試合ループの規則(判断点の判定・観測・bot_error の記録・行動の適用・進行・終了処理)は `Match` だけが持ち、`run_match` はフック(`on_events` / `on_action_result` / `stop_requested`)とカーソルの管理だけを行う。結果は従来の `run_match` と同一。
+
+- `finished()` / `at_decision_point()`(判断点はシナリオの `interval` だけで決まる)/ `observe(player)`
+- `open_decision(player)` → (例外なら `record_bot_error(player, error)`)→ `apply(player, action)`。`apply` は行動結果 `{tick, player, action, valid, reason, money_before, money_after, events, action_seq}` を返す(`action_seq` は `actions` の添字)
+- `advance()`: 1tick 進め、この tick のイベントを返す
+- `stop(player)`: 打ち切り。`player` が陣営なら投了(`match_end.stopped_by`)、`None` なら外部からの打ち切り(`match_end.aborted = True`)
+- `finish()`: 冪等。`MatchResult` を返す
