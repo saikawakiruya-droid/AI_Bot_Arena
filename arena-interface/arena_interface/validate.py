@@ -196,12 +196,20 @@ def validate_state(st, game="battlecats"):
     _need(st, ("tick", "money", "base_hp", "units"), errs, "state")
     if errs:
         return errs
+    if not _int(st["tick"]) or st["tick"] < 0:
+        errs.append("state: tick must be int >= 0")
     for k in ("money", "base_hp"):
         if not (isinstance(st[k], list) and len(st[k]) == 2 and all(_int(v) for v in st[k])):
             errs.append(f"state: {k} must be [int, int]")
-    for u in st["units"]:
+    if not isinstance(st["units"], list):
+        errs.append("state: units must be list")
+    for u in st["units"] if isinstance(st["units"], list) else ():
         if not (isinstance(u, dict) and u.get("owner") in (0, 1) and u.get("type") in UNITS[game] and _int(u.get("id")) and _int(u.get("hp"))):
             errs.append(f"state: bad unit {u}")
+        elif game == "battlecats" and not _num(u.get("position")):
+            errs.append(f"state: unit needs numeric position: {u}")
+        elif game == "clash" and not (_int(u.get("x")) and _int(u.get("y"))):
+            errs.append(f"state: unit needs int x,y: {u}")
     if game == "clash":
         _need(st, ("buildings",), errs, "state")
         if not errs:
