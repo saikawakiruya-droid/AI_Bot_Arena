@@ -30,5 +30,7 @@ python -m unittest discover -s tests/game-battlecats -p "test_*.py"
 | `test_actions.py` | 行動の判定(召喚の費用・位置・クールタイム、資金不足・ユニット数の上限・収入の上限・形式の誤りの理由、収入の加算と資金の上限、由来) |
 | `test_observation_state.py` | 観測(契約の検証・`spawn_cooldowns`・両陣営が同じ時点)と状態の記録(開始・間隔ごと・終了の並び) |
 | `test_match.py` | 段階実行の試合・対戦関数(手回しとの一致・判断点・誤用の拒否・フックの呼び順・投了と外部からの打ち切り・冪等な終了・ボットの例外・行動結果・由来・リプレイ) |
+| `test_parity.py` | モックとの一致(公開名・シナリオの項目・試合オブジェクトの形・行動結果のキー・フックの呼び順・判断点の tick 列) |
+| `test_determinism.py` | 決定性(同じシードで指紋が一致・シード違いでイベントが変わる・応答時間に依らない)と性能(基本シナリオの1試合が1秒以内) |
 
-以降のタスクで足すファイル(設計の File Structure Plan): `test_parity.py`・`test_determinism.py`・`test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。
+以降のタスクで足すファイル(設計の File Structure Plan): `test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。
