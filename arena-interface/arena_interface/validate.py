@@ -46,6 +46,7 @@ COMMON_EVENTS = {
 }
 RULE_VARS = ("money", "income", "tick", "my_base_hp", "enemy_base_hp", "my_unit_count", "enemy_count")
 RULE_OPS = (">=", ">", "<=", "<", "==", "!=")
+NOTE_MAX_LEN = 1000  # 観測の operator_notes の本文の最大文字数
 
 
 def _int(v):
@@ -107,6 +108,37 @@ def validate_observation(obs, game="battlecats"):
                 for b in obs[side]:
                     if not (isinstance(b, dict) and b.get("type") in BUILDINGS and all(_int(b.get(k)) for k in ("id", "x", "y", "hp", "level"))):
                         errs.append(f"observation: bad building in {side}: {b}")
+    if "operator_notes" in obs:  # 省略可能な追加項目(後方互換)。あるときだけ形を確かめる
+        errs += validate_operator_notes(obs["operator_notes"])
+    return errs
+
+
+def validate_operator_notes(notes):
+    """観測の省略可能な追加項目 operator_notes: [{"tick": int >= 0, "text": str(1〜1000 文字)}]"""
+    if not isinstance(notes, list):
+        return ["observation: operator_notes must be list"]
+    errs = []
+    for n in notes:
+        if not (isinstance(n, dict) and _int(n.get("tick")) and n["tick"] >= 0
+                and isinstance(n.get("text"), str) and 1 <= len(n["text"]) <= NOTE_MAX_LEN):
+            errs.append(f"observation: bad operator note {n!r} (needs tick int >= 0, text 1-{NOTE_MAX_LEN} chars)")
+    return errs
+
+
+def validate_cause(cause):
+    """イベントの省略可能な追加項目 cause: {"action_seq": int >= 0 | None, "unit_id"?: int, "building_id"?: int}"""
+    if not isinstance(cause, dict):
+        return ["event cause: not an object"]
+    errs = []
+    if "action_seq" not in cause:
+        errs.append("event cause: missing 'action_seq'")
+    else:
+        seq = cause["action_seq"]
+        if seq is not None and not (_int(seq) and seq >= 0):
+            errs.append("event cause: action_seq must be int >= 0 or null")
+    for k in ("unit_id", "building_id"):
+        if k in cause and not _int(cause[k]):
+            errs.append(f"event cause: {k} must be int")
     return errs
 
 
@@ -151,6 +183,8 @@ def validate_event(ev, game="battlecats"):
     _need(ev, req, errs, f"event {kind}")
     if kind == "invalid_action" and ev.get("reason") not in INVALID_REASONS:
         errs.append(f"event invalid_action: reason {ev.get('reason')!r} not in INVALID_REASONS")
+    if "cause" in ev:  # 省略可能な追加項目(後方互換)。あるときだけ形を確かめる
+        errs += validate_cause(ev["cause"])
     return errs
 
 
