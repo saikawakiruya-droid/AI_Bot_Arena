@@ -3,7 +3,7 @@
 - 階層: 子(ルート `AI_Bot_Arena` の配下)
 - フォルダ: `play-console/`
 - spec名: `play-console`(`.kiro/specs/play-console/`)
-- 依存: `arena-interface`(契約)、`game-battlecats/mock`、`game-clash/mock`(モックエンジン)、`agent-loop/mock`(相手のダミーエージェント)。標準ライブラリだけで動く
+- 依存: `arena-interface`(契約)、`game-battlecats/mock`、`game-clash/mock`(モックエンジン)、`agent-loop/mock`(相手のダミーエージェント)、`game-battlecats`(本物のにゃんこ型エンジン `battlecats_engine` と既定のボット `battlecats_bots`。`--engine real` のときだけ読み込む)。標準ライブラリだけで動く
 - テスト置き場: `tests/play-console/`(プロジェクトから独立。README あり)
 
 ## 役割
@@ -29,18 +29,33 @@ python play-console/play.py clash --side 1
 | オプション | 意味 | 既定値 |
 |---|---|---|
 | `battlecats` / `clash` | 遊ぶゲーム(必須) | - |
+| `--engine mock` / `--engine real` | エンジン。`mock`=モック、`real`=本物(にゃんこ型だけ。[エンジンの選択](#エンジンの選択)) | `mock` |
 | `--side 0` / `--side 1` | 自分の陣営(0=先手、1=後手) | `0` |
 | `--scenario NAME` | シナリオ。battlecats: `basic` / `short` / `decisive`、clash: `basic` / `short` / `wide` | `basic` |
 | `--seed N` | 乱数シード | シナリオの値 |
 | `--max-ticks N` | 最大tick数(1以上) | シナリオの値 |
-| `--opponent NAME` | 相手の方針。battlecats: `threshold` / `random` / `spawn` / `wait`、clash: `script` / `random` / `wait` | battlecats `threshold`、clash `script` |
+| `--opponent NAME` | 相手の方針。battlecats: `threshold` / `random` / `spawn` / `wait`(`--engine real` では既定のボット `rush` / `tank` / `eco` / `counter` / `rule_sample` も)、clash: `script` / `random` / `wait` | battlecats `threshold`(`--engine real` では `counter`)、clash `script` |
 | `--script FILE` | 入力スクリプト(UTF-8、1行に1入力)。指定すると疑似プレイ | なし |
 | `--autopilot NAME` | 自動操縦の方針(`--opponent` と同じ名前)。指定すると疑似プレイ | なし |
 | `--transcript FILE` | プレイ記録(画面に出したのと同じ内容、UTF-8・改行 LF)の保存先 | なし |
 | `--replay FILE` | リプレイ(契約の JSONL 形式)の保存先 | なし(対話モードでは試合後に尋ねる) |
 
-存在しないゲーム名・シナリオ名・方針名・陣営、読めない入力スクリプトを指定すると、選べる値の一覧を日本語で表示して終了コード 2 で終わる。
+存在しないゲーム名・エンジン名・シナリオ名・方針名・陣営、本物のエンジンが無いゲームでの `--engine real`、読めない入力スクリプトを指定すると、選べる値の一覧を日本語で表示して終了コード 2 で終わる。
 終了コードは 0(正常終了・投了)、1(リプレイの保存に失敗)、2(起動時の指定の誤り)、130(Ctrl+C で中断)。
+
+### エンジンの選択
+
+`--engine` を付けないとモックエンジン(これまでどおり。画面出力も試合結果も変わらない)。`--engine real` で、にゃんこ型を本物のエンジン(`game-battlecats/battlecats_engine`)で遊べる。
+
+```
+python play-console/play.py battlecats --engine real
+python play-console/play.py battlecats --engine real --opponent eco --autopilot counter --max-ticks 200
+```
+
+- 本物のエンジンでは、ユニットは射程内の敵ユニットを攻撃し、敵がいなければ前進し、相手の基地が射程に入れば基地を攻撃する(攻撃間隔はユニットごと)。同じ種類のユニットには召喚の待ち時間(クールタイム)がある。ヘルプ(`help`)の「ルールの要点」とユニットの性能は、カタログに攻撃間隔と射程があるとき本物のルールの説明になる
+- 開始時に「エンジン: 本物(real)」の行が出る。状態の行には、待ち時間が残っているユニットだけ「召喚待ち 剣士あと5tick」のように出る
+- 相手・自動操縦の方針に、モックと同じ4つに加えて既定のボット(`rush`・`tank`・`eco`・`counter`・`rule_sample`)を選べる。既定の相手は `counter`
+- クラクラ型には本物のエンジンが無いので、`clash --engine real` は「エンジン「real」は クラクラ型 にはありません。選べる値: mock」と表示して終了コード 2 で終わる
 
 ### 対話モード
 
@@ -117,7 +132,7 @@ python play-console/play.py clash --script my_input.txt --autopilot script --tra
 
 ## 操作一覧
 
-コストはエンジンが公開するカタログ(`battlecats_mock.catalog()`、`clash_mock.catalog()`)の値。画面の操作一覧とヘルプも同じ値から作る。
+コストはエンジンが公開するカタログ(`battlecats_mock.catalog()`、`clash_mock.catalog()`、`--engine real` では `battlecats_engine.catalog()`)の値。画面の操作一覧とヘルプも同じ値から作る。
 
 ### にゃんこ型(battlecats)
 

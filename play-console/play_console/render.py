@@ -106,7 +106,18 @@ def render_status(game, obs, cat, me):
             f" 基地HP あなた {obs.get('my_base_hp')} / 相手 {obs.get('enemy_base_hp')}")
     if game == "clash":
         line += f" 訓練済み {obs.get('trained')}体"
-    return line
+    waiting = _cooldown_text(game, obs.get("spawn_cooldowns"))
+    return f"{line} {waiting}" if waiting else line
+
+
+def _cooldown_text(game, cooldowns):
+    """観測の召喚の残り待ち時間(省略可能)のうち、0より大きいものだけ。無ければ空文字。"""
+    if not isinstance(cooldowns, dict):
+        return ""
+    names = UNIT_NAMES.get(game, {})
+    parts = [f"{names.get(u, u)}あと{left}tick" for u, left in cooldowns.items()
+             if isinstance(left, int) and not isinstance(left, bool) and left > 0]
+    return "召喚待ち " + " ".join(parts) if parts else ""
 
 
 def _unit_text(game, u):

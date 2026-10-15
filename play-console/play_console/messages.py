@@ -310,6 +310,51 @@ def _cmd(command, label):
     return f"  {command:<26} {label}"
 
 
+def _has_combat(units):
+    """カタログのユニットに攻撃間隔と射程がある(本物のルール)か。"""
+    return bool(units) and all(isinstance(v, dict) and "attack_interval" in v and "range" in v
+                               for v in units.values())
+
+
+def _has_cooldown(units):
+    return any(isinstance(v, dict) and "spawn_cooldown" in v for v in units.values())
+
+
+def _battlecats_mock_rules(cat, units):
+    """モックのルール(ユニット同士は戦わず、基地に着いたら一定間隔で攻撃)。"""
+    return [
+        f"  ユニットはレーン(長さ {cat.get('lane_length')})を相手の基地へ進み、"
+        f"着いたら {cat.get('base_attack_every')}tickごとに基地を攻撃します",
+        "  ユニット同士は戦いません。相手の基地HPを0にすれば勝ち。"
+        f"最大tick({cat.get('max_ticks')})で終われば基地HPの多い方の勝ち",
+        "  ユニットの性能: " + "、".join(
+            f"{name} HP{_get(units, u, 'hp')} 速さ{_get(units, u, 'speed')} 攻撃{_get(units, u, 'base_damage')}"
+            for u, name in UNIT_NAMES["battlecats"].items()),
+    ]
+
+
+def _unit_spec_real(units, u, name):
+    text = (f"{name} HP{_get(units, u, 'hp')} 速さ{_get(units, u, 'speed')} 攻撃{_get(units, u, 'attack')}"
+            f" 射程{_get(units, u, 'range')} 攻撃間隔{_get(units, u, 'attack_interval')}")
+    cd = _get(units, u, "spawn_cooldown")
+    return text if cd is None else f"{text} 召喚の待ち時間{cd}tick"
+
+
+def _battlecats_real_rules(cat, units):
+    """本物のルール(射程内の敵ユニット・基地を攻撃。値はカタログから)。"""
+    lines = [
+        f"  ユニットはレーン(長さ {cat.get('lane_length')})を相手の基地へ進みます。"
+        "射程内の敵ユニットを攻撃し、敵がいなければ前進、相手の基地が射程に入れば基地を攻撃(攻撃間隔はユニットごと)",
+        "  相手の基地HPを0にすれば勝ち。"
+        f"最大tick({cat.get('max_ticks')})で終われば基地HPの多い方の勝ち",
+    ]
+    if _has_cooldown(units):
+        lines.append("  召喚すると、同じ種類はユニットごとの待ち時間(tick)が過ぎるまで召喚できません")
+    lines.append("  ユニットの性能: " + "、".join(
+        _unit_spec_real(units, u, name) for u, name in UNIT_NAMES["battlecats"].items()))
+    return lines
+
+
 def _battlecats_help(cat):
     units, up = cat.get("units", {}), cat.get("upgrade_income", {})
     lines = ["[操作一覧](コマンド  説明(コスト))"]
@@ -324,15 +369,16 @@ def _battlecats_help(cat):
         f"  {REASON_TEXT['unit_limit']}: 自分のユニットが {cat.get('unit_limit')}体いるとき",
         f"  {REASON_TEXT['income_cap']}: 収入がすでに {up.get('cap')} のとき",
         f"  {REASON_TEXT['unknown_unit']}: 召喚するユニットの種類が正しくないとき",
+    ]
+    real = _has_combat(units)
+    if real and _has_cooldown(units):
+        lines.append(f"  {REASON_TEXT['spawn_cooldown']}: 同じ種類を前に召喚してから、待ち時間が過ぎていないとき")
+    lines += [
         "[ルールの要点]",
         f"  {cat.get('income_every')}tickごとに収入ぶん資金が増えます(収入による増加は {cat.get('money_cap')}円まで)",
-        f"  ユニットはレーン(長さ {cat.get('lane_length')})を相手の基地へ進み、"
-        f"着いたら {cat.get('base_attack_every')}tickごとに基地を攻撃します",
-        "  ユニット同士は戦いません。相手の基地HPを0にすれば勝ち。"
-        f"最大tick({cat.get('max_ticks')})で終われば基地HPの多い方の勝ち",
-        "  ユニットの性能: " + "、".join(
-            f"{name} HP{_get(units, u, 'hp')} 速さ{_get(units, u, 'speed')} 攻撃{_get(units, u, 'base_damage')}"
-            for u, name in UNIT_NAMES["battlecats"].items()),
+    ]
+    lines += _battlecats_real_rules(cat, units) if real else _battlecats_mock_rules(cat, units)
+    lines += [
         "[盤面の見方]",
         "  左端が先手基地、右端が後手基地。大文字=あなた、小文字=相手",
         "  S=剣士 D=盾兵 A=弓兵 *=同じ列に2体以上 .=空き",

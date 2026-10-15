@@ -2,7 +2,7 @@
 import pathlib
 import sys
 
-NODE_DIRS = ("arena-interface", "game-battlecats/mock", "game-clash/mock", "agent-loop/mock")
+NODE_DIRS = ("arena-interface", "game-battlecats", "game-battlecats/mock", "game-clash/mock", "agent-loop/mock")
 
 
 def find_root():
