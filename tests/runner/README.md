@@ -28,3 +28,4 @@ python -m unittest discover -s tests/runner -p "test_*.py"
 | ファイル | 確かめること |
 |---|---|
 | `test_bootstrap.py` | パッケージ・下位フォルダの import、契約と両エンジンのモックの読み込み、エンジンの公開名(`run_match`・`Scenario`・`SCENARIOS`・`catalog`)、ルート探索と sys.path の重複なし、CLI の入口と起動スクリプト、保存先が git 管理外、README |
+| `test_settings.py` | 上限の既定値と絶対の上限・正の数でない/上限超過の日本語エラー、サンドボックスの設定の既定値、エンジンの割り当てと設定ファイルでの上書き・壊れた設定ファイルのエラー、版の表記(`builtin:rush@1` / `script:my_bot@3`)の読み書きと不正な表記のエラー、共有の値の型、エラーの文字列が原因と次の操作を含む |
