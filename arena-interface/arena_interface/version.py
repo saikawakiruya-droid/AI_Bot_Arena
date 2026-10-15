@@ -7,11 +7,11 @@ import re
 
 from . import SCHEMA_VERSION
 
-_PATTERN = re.compile(r"([0-9]+)\.([0-9]+)")
+_PATTERN = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")  # 先頭の 0 は "0" そのものだけ許す
 
 
 def parse_version(value):
-    """"0.1" -> (0, 1)。str でない、または "数字.数字" の形でない(空白・符号・"1"・"0.1.0" など)なら None。"""
+    """"0.1" -> (0, 1)。str でない、または "数字.数字" の形でない(空白・符号・先頭の 0・"1"・"0.1.0" など)なら None。"""
     if not isinstance(value, str):
         return None
     m = _PATTERN.fullmatch(value)

@@ -11,14 +11,15 @@ from arena_interface import SCHEMA_VERSION  # noqa: E402
 from arena_interface import version  # noqa: E402
 
 OK = ("0.1", "0.0")
-BAD = ("0.2", "1.0", "0.1.0", "1", "x", " 0.1", "0.1 ", "+0.1", "0.-1", "", 0.1, None, 1, True, ["0", "1"])
+BAD = ("0.2", "1.0", "0.1.0", "00.1", "0.01", "01.0", "1", "x", " 0.1", "0.1 ", "+0.1", "0.-1", "", 0.1, None, 1, True, ["0", "1"])
 
 
 class ParseTests(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(version.parse_version("0.1"), (0, 1))
         self.assertEqual(version.parse_version("2.15"), (2, 15))
-        for v in ("0.1.0", "1", "x", " 0.1", "+0.1", "0.-1", "", "0.1\n", 0.1, None, 1, True):
+        self.assertEqual(version.parse_version("10.20"), (10, 20))
+        for v in ("00.1", "0.01", "01.1", "0.00", "0.1.0", "1", "x", " 0.1", "+0.1", "0.-1", "", "0.1\n", 0.1, None, 1, True):
             self.assertIsNone(version.parse_version(v), repr(v))
 
 
