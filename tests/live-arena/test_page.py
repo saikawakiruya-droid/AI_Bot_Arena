@@ -87,7 +87,8 @@ class PageFileTest(unittest.TestCase):
         self.assertIn('<html lang="ja"', text)
         self.assertRegex(text, r'(?i)<meta charset="utf-8">')
         self.assertIn('name="viewport"', text)
-        self.assertIn("prefers-color-scheme: dark", text)
+        # 追補: 参考ページに合わせた単一のダークテーマ(明暗の切り替えは持たない)
+        self.assertRegex(text, r"(?<!prefers-)color-scheme:\s*dark;")
         self.assertRegex(text, r"<title>[^<]*Live Arena[^<]*</title>")
 
     def test_api_paths_are_same_origin_literals(self):
@@ -150,6 +151,69 @@ class PageFileTest(unittest.TestCase):
             self.assertTrue(body.strip())
 
 
+def root_block(text):
+    m = re.search(r":root\s*\{(.*?)\}", text, flags=re.S)
+    return m.group(1) if m else ""
+
+
+class PageLookTest(unittest.TestCase):
+    """design.md 追補「画面の見た目の改修」の構成(11.1)。"""
+
+    def test_single_dark_theme_tokens(self):
+        root = root_block(page_text())
+        tokens = {
+            "--canvas": "#060a13", "--surface": "#0d1320", "--surface-raised": "#121a2b",
+            "--pink": "#f9a3ab", "--purple": "#5a4c97", "--purple-soft": "#8d80c4",
+        }
+        for name, value in tokens.items():
+            self.assertRegex(root, re.escape(name) + r"\s*:\s*" + re.escape(value), f"{name} がありません")
+        for name in ("--text", "--text-muted", "--line", "--success", "--warning", "--danger", "--world"):
+            self.assertRegex(root, re.escape(name) + r"\s*:", f"{name} がありません")
+        self.assertNotIn("prefers-color-scheme", page_text(), "単一のダークテーマにする")
+
+    def test_fonts_are_local_only(self):
+        text = page_text()
+        self.assertIn('"IBM Plex Sans JP"', text)
+        self.assertIn('"IBM Plex Mono"', text)
+        self.assertIn("Meiryo", text)
+        self.assertIn("Consolas", text)
+
+    def test_header_has_eyebrow_title_and_connection_lamp(self):
+        text = page_text()
+        self.assertIn("LIVE / BATTLE · AI AGENT", text)
+        self.assertRegex(text, r"<h1[^>]*>観戦</h1>")
+        self.assertRegex(text, r'<span[^>]*id="connection"[^>]*class="[^"]*\blamp\b[^"]*"[^>]*data-state="loading"'
+                               r'|<span[^>]*class="[^"]*\blamp\b[^"]*"[^>]*id="connection"[^>]*data-state="loading"')
+        for state in ("ready", "error", "loading"):
+            self.assertIn(f'.lamp[data-state="{state}"]', text, f"ランプの {state} の色がありません")
+
+    def test_match_heading_row(self):
+        text = page_text()
+        m = re.search(r'<div class="match-heading"(.*?)</div>\s*<div class="metrics"', text, flags=re.S)
+        self.assertIsNotNone(m, "試合の見出し行の後に数値タイルがありません")
+        for label in ("CURRENT MATCH", "MATCH TIME", "SPEED", "STATE"):
+            self.assertIn(label, m.group(1))
+        for el in ("match-title", "tick", "speed-label", "run-state"):
+            self.assertIn(f'id="{el}"', m.group(1))
+
+    def test_four_metric_tiles(self):
+        text = page_text()
+        tiles = re.findall(r'<div class="metric-card\b[^"]*"', text)
+        self.assertEqual(len(tiles), 4, "数値タイルは4枚")
+        for el in ("hp-0", "hp-1", "money", "result-tile"):
+            self.assertRegex(text, r'class="metric-value"[^>]*id="' + el + '"', f"{el} の数値がありません")
+        for label in ("先手の基地HP", "後手の基地HP", "資金", "試合結果", "BASE HP / P0", "BASE HP / P1", "未確定"):
+            self.assertIn(label, text)
+
+    def test_log_rows_have_kind_strips(self):
+        text = page_text()
+        self.assertIn("LIVE STORY", text)
+        for kind in ("decision", "event", "error", "intervention", "world", "result"):
+            self.assertRegex(text, r"\.strip-" + kind + r"\b[^{]*\{[^}]*border-left-color", f"strip-{kind} の色帯がありません")
+        self.assertIn('"strip-" + LM.stripKind(', text)
+        self.assertIn("@keyframes event-in", text)
+
+
 NODE = shutil.which("node")
 
 MODEL_TEST_JS = r"""
@@ -189,6 +253,22 @@ LM.add(m, E(1, "system", null, null, {data: {type: "match_start"}}));
 LM.add(m, E(2, "event", 0, "t0p0", {data: {event: {event: "spawn"}}}));
 out.rebuiltAfterSameReset = [LM.timeline(m).map(e => e.seq), LM.groups(m).map(g => [g.id, g.children.map(c => c.seq)])];
 LM.reset(m, 2); out.afterNewMatch = [LM.timeline(m).length, LM.groups(m).length, LM.unattributed(m).length, m.lastSeq];
+// 左の色帯の種類(追補 11.1)
+out.strips = [
+  LM.stripKind(E(1, "decision", 0, "a", {data: {decided_by: "agent", valid: true}})),
+  LM.stripKind(E(2, "decision", 0, "a", {data: {decided_by: "agent", valid: false}})),
+  LM.stripKind(E(3, "decision", 0, "a", {data: {decided_by: "error_wait"}})),
+  LM.stripKind(E(4, "event", 0, "a", {data: {event: {event: "spawn"}}})),
+  LM.stripKind(E(5, "event", null, null, {data: {event: {event: "income"}}})),
+  LM.stripKind(E(6, "event", 0, "a", {data: {event: {event: "invalid_action"}}})),
+  LM.stripKind(E(7, "event", null, null, {data: {event: {event: "match_end"}}})),
+  LM.stripKind(E(8, "intervention", 0, null, {data: {type: "note"}})),
+  LM.stripKind(E(9, "agent", 0, "a", {data: {type: "error"}})),
+  LM.stripKind(E(10, "agent", 0, "a", {data: {type: "reply"}})),
+  LM.stripKind(E(11, "system", null, null, {data: {type: "match_end"}})),
+  LM.stripKind(E(12, "system", null, null, {data: {type: "save_failed"}})),
+  LM.stripKind(E(13, "system", null, null, {data: {type: "match_start"}}))
+];
 console.log(JSON.stringify(out));
 """
 
@@ -215,6 +295,8 @@ class PageScriptTest(unittest.TestCase):
         model = [b for a, b in scripts(page_text()) if 'id="log-model"' in a]
         self.assertEqual(len(model), 1, '<script id="log-model"> がありません')
         out = json.loads(self.run_node(model[0] + MODEL_TEST_JS).strip().splitlines()[-1])
+        self.assertEqual(out["strips"], ["decision", "error", "error", "event", "world", "error", "result",
+                                         "intervention", "error", "agent", "result", "error", "system"])
         # 見出しが届く前のイベント・エージェントの記録は、その判断のまとまりに入っている(見出しは未着)
         self.assertEqual(out["pendingBeforeHeading"], [["t0p0", None, [2, 3]]])
         self.assertEqual(out["timeline"], [1, 2, 3, 4, 5, 6, 7, 8, 9])
