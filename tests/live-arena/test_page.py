@@ -169,10 +169,15 @@ out.side0 = LM.timeline(m).filter(e => LM.matches(e, {side: "0", kinds: ["decisi
 out.sideNone = LM.timeline(m).filter(e => LM.matches(e, {side: "none", kinds: ["decision","event","intervention","agent","system"]})).map(e => e.seq);
 out.kindAgent = LM.timeline(m).filter(e => LM.matches(e, {side: "all", kinds: ["agent"]})).map(e => e.seq);
 out.decidedBy = LM.decidedByLabel(LM.timeline(m)[3]);
-// 同じ試合の reset では残し、違う試合の reset で空にする
+// reset の後は全件が送り直されるので、同じ試合番号でも毎回空にして組み直す
+// (サーバーの再起動で試合番号が 1 から振り直された場合も、送り直された記録を取りこぼさない)
 LM.reset(m, 1); out.afterFirstReset = LM.timeline(m).length;
 LM.add(m, E(1, "system", null, null, {data: {type: "match_start"}}));
-LM.reset(m, 1); out.afterSameReset = LM.timeline(m).length;
+LM.add(m, E(2, "decision", 0, "t0p0", {data: {decided_by: "agent"}}));
+LM.reset(m, 1); out.afterSameReset = [LM.timeline(m).length, LM.groups(m).length, m.lastSeq];
+LM.add(m, E(1, "system", null, null, {data: {type: "match_start"}}));
+LM.add(m, E(2, "event", 0, "t0p0", {data: {event: {event: "spawn"}}}));
+out.rebuiltAfterSameReset = [LM.timeline(m).map(e => e.seq), LM.groups(m).map(g => [g.id, g.children.map(c => c.seq)])];
 LM.reset(m, 2); out.afterNewMatch = [LM.timeline(m).length, LM.groups(m).length, LM.unattributed(m).length, m.lastSeq];
 console.log(JSON.stringify(out));
 """
@@ -214,7 +219,8 @@ class PageScriptTest(unittest.TestCase):
         self.assertEqual(out["kindAgent"], [2, 9])
         self.assertEqual(out["decidedBy"], texts.DECIDED_BY_TEXT["approved"])
         self.assertEqual(out["afterFirstReset"], 0)
-        self.assertEqual(out["afterSameReset"], 1)
+        self.assertEqual(out["afterSameReset"], [0, 0, 0])
+        self.assertEqual(out["rebuiltAfterSameReset"], [[1, 2], [["t0p0", [2]]]])
         self.assertEqual(out["afterNewMatch"], [0, 0, 0, 0])
 
 
