@@ -34,3 +34,4 @@ python -m unittest discover -s tests/arena-interface -p "test_*.py"
 | `test_replay_order.py` | リプレイの行の順序と重複(本体の tick の逆行、header の2重、途中・2重の summary を行番号つきで拒否)。同 tick の state→event、`build_replay` の出力、同梱リプレイは適合 |
 | `test_compat.py` | 互換性の規則: 全形式(入れ子を含む)に未知の項目を足しても検証結果が変わらないこと、既知の追加項目(`aborted`・`match_end` の `base_hp`/`destruction_pct`・header の `scenario`/`map`・ルールの `source`/定義の `name`・`cause`・`operator_notes`)を含むデータの適合 |
 | `test_samples.py` | 追加サンプル(`actions_<game>.json`・`rule_bot_clash.json`)の適合。行動サンプルがそのゲームの全行動を含み、クラクラ型のルールボットが `build`・`train`・`deploy`・`wait` と元の文 `source` を持つ |
+| `test_http_client.py` | HTTP `/decide` の約束: loopback・ポート0のテスト用サーバーへ観測が JSON で `POST /decide` に届き行動が返る、loopback 以外は接続前に拒否(明示の許可で作成可)、4xx・5xx は状態コードつきのエラー、上限サイズ 65536 バイト、既定タイムアウト 2 秒。外部ネットワークに接続しない |
