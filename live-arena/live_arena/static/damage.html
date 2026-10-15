@@ -237,7 +237,10 @@ td.dmg { color: var(--pink); font-weight: 700; }
     if (!isDamage(e)) return null;
     var row = {
       seq: e.seq, tick: e.tick, player: ev.player, targetPlayer: ev.target_player, name: ev.event,
-      unit: ev.unit === undefined ? null : ev.unit, unitId: cause.unit_id === undefined ? null : cause.unit_id,
+      // 攻撃したユニットの ID は由来から(由来が無ければ本物のエンジンのイベントの id から)
+      unit: ev.unit === undefined ? null : ev.unit,
+      unitId: cause.unit_id !== undefined ? cause.unit_id
+        : (cause.building_id === undefined && ev.id !== undefined ? ev.id : null),
       buildingId: cause.building_id === undefined ? null : cause.building_id,
       target: ev.target === undefined ? null : ev.target, targetId: ev.target_id === undefined ? null : ev.target_id,
       damage: Number(ev.damage) || 0, hp: ev.hp === undefined ? null : ev.hp, decision_id: e.decision_id || null
@@ -285,7 +288,7 @@ td.dmg { color: var(--pink); font-weight: 700; }
   }
   function targetText(m, r) {
     if (r.name === "base_hit") return "基地";
-    if (r.target !== null) return unitName(m, r.target);
+    if (r.target !== null) return unitName(m, r.target) + (r.targetId !== null ? "(ID " + r.targetId + ")" : "");
     if (r.targetId !== null) {
       // 建物からの攻撃の対象はユニット、ユニットからの攻撃の対象は建物
       if (r.buildingId !== null && m.units[r.targetId]) return unitName(m, m.units[r.targetId]) + "(ID " + r.targetId + ")";

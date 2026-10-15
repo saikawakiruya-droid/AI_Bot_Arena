@@ -18,7 +18,7 @@ from .causality import CausalityIndex
 from .config import MODES, OPERATORS, MatchConfig
 from .decisions import DecisionCoordinator, NoPendingInput, SideRuntime
 from .texts import (
-    action_text, cause_text, decision_text, event_text, intervention_text, render_spectator_board,
+    action_text, cause_text, decision_text, engine_suffix, event_text, intervention_text, render_spectator_board,
     result_text, side_name, spectator_legend, status_lines)
 
 NOTE_MAX_CHARS = 1000
@@ -68,7 +68,8 @@ class ArenaSession:
         self._result = None
         self._aborted = False
         self.log.append("system", self.tick, None,
-                        f"試合開始: {spec.title} シナリオ {self.scenario.name} シード {self.scenario.seed}",
+                        f"試合開始: {spec.title}{engine_suffix(config.engine)} シナリオ {self.scenario.name}"
+                        f" シード {self.scenario.seed}",
                         None, {"type": "match_start", "config": config.to_dict(),
                                "seed": self.scenario.seed, "max_ticks": self.scenario.max_ticks})
 
@@ -280,7 +281,8 @@ class ArenaSession:
             result = {"summary": self._result.summary, "aborted": self._aborted,
                       "text": result_text(self.name, self._result.summary, self._aborted)}
         snap = {
-            "game": self.name, "title": self.game.spec.title, "scenario": self.scenario.name,
+            "game": self.name, "title": self.game.spec.title, "engine": self.config.engine,
+            "scenario": self.scenario.name,
             "seed": self.scenario.seed, "tick": self.tick, "max_ticks": self.scenario.max_ticks,
             "interval": self.scenario.interval, "speed": info["speed"], "mode": self.mode,
             "run_state": info["run_state"],
