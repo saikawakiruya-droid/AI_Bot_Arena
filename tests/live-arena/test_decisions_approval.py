@@ -234,6 +234,23 @@ class RealtimeApprovalTests(unittest.TestCase):
         self.assertEqual(h.c.waiting_for(), [{"player": 0, "what": "agent"}, {"player": 1, "what": "human"}])
         self.assertEqual(h.reply(0, ARCHER), ApprovalEvent(0, "t5p0"))
 
+    def test_reservation_over_decided_proposal_is_logged(self):
+        h = approval_harness(self, mode="realtime", operators=("agent_approval", "human"))
+        h.open(0)
+        h.c.take()
+        h.reply(0, SPAWN)
+        h.c.on_approval(0, "replace", ARCHER, 0.0)        # 判断点の前に差し替え済み
+        h.sides[0].reservation = {"action": "wait"}
+        h.open(5)
+        r0, _ = h.c.take()
+        self.assertEqual(r0.decided_by, "human")           # 予約が優先
+        logs = h.agent_logs("discarded_proposal")
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].data["request_id"], "t0p0")
+        self.assertEqual(logs[0].data["decided_by"], "replaced")
+        self.assertIn("予約", logs[0].text)
+        self.assertIn("破棄", logs[0].text)
+
 
 if __name__ == "__main__":
     unittest.main()
