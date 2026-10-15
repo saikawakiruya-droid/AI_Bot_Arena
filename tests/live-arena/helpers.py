@@ -210,3 +210,28 @@ class SseReader:
             self.resp.close()
         finally:
             self.conn.close()
+
+
+def read_jsonl(path):
+    """JSONL のファイルを辞書の列として読む。"""
+    import json as _json
+    with open(path, encoding="utf-8") as f:
+        return [_json.loads(line) for line in f if line.strip()]
+
+
+def is_saved_entry(msg):
+    """配信のメッセージが「保存しました/保存できませんでした」の system 記録(試合の最後の記録)なら True。"""
+    if msg["event"] != "log":
+        return False
+    data = msg["data"]
+    return data["kind"] == "system" and data["data"].get("type") in ("saved", "save_failed")
+
+
+class Script:
+    """決まった行動の列を順に返すボット(実行された行動の列だけで再実行するため)。"""
+
+    def __init__(self, actions):
+        self.actions = list(actions)
+
+    def decide(self, obs):
+        return self.actions.pop(0)
