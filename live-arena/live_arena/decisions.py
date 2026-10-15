@@ -346,6 +346,10 @@ class DecisionCoordinator:
                 t, prop = self._pending_proposal(side.player)
         return expired
 
+    def awaiting_replies(self):
+        """まだ期限内(次の判断点で使える)の応答を待っている依頼があれば True。"""
+        return any(not req.late for reqs in self._outstanding.values() for req in reqs.values())
+
     def next_deadline(self):
         """最も近い承認期限(無ければ None)。"""
         deadlines = []

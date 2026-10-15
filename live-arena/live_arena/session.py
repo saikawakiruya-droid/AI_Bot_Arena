@@ -136,6 +136,10 @@ class ArenaSession:
     def next_deadline(self):
         return self.coordinator.next_deadline()
 
+    def awaiting_replies(self):
+        """エージェントへの依頼のうち、次の判断点で使える応答をまだ待っているものがあれば True。"""
+        return self.coordinator.awaiting_replies()
+
     def advance_tick(self):
         """1tick 進め、その tick のイベントを由来つきでログへ書く。"""
         self.match.advance()

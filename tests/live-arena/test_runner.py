@@ -301,6 +301,21 @@ class HoldingAndEndTest(unittest.TestCase):
                 self.assertFalse(snap["result"]["aborted"])
 
 
+class RealtimeMaxSpeedTest(unittest.TestCase):
+    def test_fast_agent_replies_are_applied_at_max_speed(self):
+        """リアルタイム+最速でも、速いダミー方針の応答は次の判断点に間に合って実行される(遅延の待機が続かない)。"""
+        h = Harness(self)
+        h.start(max_ticks=200, mode="realtime", speed="max")
+        self.assertTrue(h.submit("resume").ok)
+        h.wait_state("finished")
+        decided = [e.data["decided_by"] for e in h.log.entries() if e.kind == "decision"]
+        self.assertGreaterEqual(len(decided), 40)                       # 決着が早ければ 200 tick より前に終わる
+        late = [d for d in decided if d == "late_wait"]
+        self.assertGreaterEqual(decided.count("agent"), len(decided) - 4, decided)   # 最初の判断点(応答がまだ無い)以外はほぼ実行
+        self.assertLessEqual(len(late), 4)
+        self.assertEqual(h.clock.now(), 0.0)                            # テスト用時計は進めない(壁時計で少しだけ待つ)
+
+
 class InterventionTest(unittest.TestCase):
     def test_mode_operator_reservation_note_are_passed_and_logged(self):
         h = Harness(self)
