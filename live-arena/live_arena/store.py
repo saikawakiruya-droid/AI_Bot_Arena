@@ -4,7 +4,7 @@
   判断の記録は data.decided_by と data.human_involved で「誰が決めたか」と人間の関与が読める(9.3)。
   イベントの記録は decision_id に由来する判断の ID(行動に由来しなければ null)を持つ(9.4)。
 - リプレイ: エンジンの MatchResult.replay()(契約の検証を通したもの)をそのまま書く(9.2)。
-- ログにはローカルの絶対パスを書かない(保存先は呼び出し側が画面に出す)。
+- ログにはローカルの絶対パスを書かない(保存先は呼び出し側が display_path で表示用にして画面に出す)。
 - 書けない保存先では OSError、契約に合わないリプレイは ValueError を送出する。
 """
 import json
@@ -24,6 +24,16 @@ class SavedPaths:
     folder: Path
     log: Path
     replay: Path
+
+
+def display_path(path, root) -> str:
+    """画面・ログに出す保存先の表示: root(プロジェクト)の中なら root からの相対パス(/ 区切り)、
+    外ならフォルダ・ファイルの名前だけ(ローカルの絶対パスを出さない)。"""
+    p = Path(path).resolve()
+    try:
+        return p.relative_to(Path(root).resolve()).as_posix()
+    except ValueError:
+        return p.name
 
 
 def _lines(export):

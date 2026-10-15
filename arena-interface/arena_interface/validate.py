@@ -3,7 +3,8 @@
 各 validate_* は、エラー文字列のリストを返す(空なら適合)。assert_valid で例外化できる。
 形式のみを見る。資金などのゲーム状態に依存する検証(有効/無効の判定)はエンジンの責務。
 """
-from . import SCHEMA_VERSION
+from . import SCHEMA_VERSION  # noqa: F401  (公開名として残す)
+from .version import check_schema_version
 
 GAMES = ("battlecats", "clash")
 UNITS = {
@@ -195,12 +196,20 @@ def validate_state(st, game="battlecats"):
     _need(st, ("tick", "money", "base_hp", "units"), errs, "state")
     if errs:
         return errs
+    if not _int(st["tick"]) or st["tick"] < 0:
+        errs.append("state: tick must be int >= 0")
     for k in ("money", "base_hp"):
         if not (isinstance(st[k], list) and len(st[k]) == 2 and all(_int(v) for v in st[k])):
             errs.append(f"state: {k} must be [int, int]")
-    for u in st["units"]:
+    if not isinstance(st["units"], list):
+        errs.append("state: units must be list")
+    for u in st["units"] if isinstance(st["units"], list) else ():
         if not (isinstance(u, dict) and u.get("owner") in (0, 1) and u.get("type") in UNITS[game] and _int(u.get("id")) and _int(u.get("hp"))):
             errs.append(f"state: bad unit {u}")
+        elif game == "battlecats" and not _num(u.get("position")):
+            errs.append(f"state: unit needs numeric position: {u}")
+        elif game == "clash" and not (_int(u.get("x")) and _int(u.get("y"))):
+            errs.append(f"state: unit needs int x,y: {u}")
     if game == "clash":
         _need(st, ("buildings",), errs, "state")
         if not errs:
@@ -218,16 +227,31 @@ def validate_summary(sm, game="battlecats"):
                "invalid_action_rate", "damage_dealt", "money"), errs, "summary")
     if errs:
         return errs
+    errs += check_schema_version(sm["schema_version"], "summary")
     if sm["game"] != game:
         errs.append(f"summary: game must be '{game}'")
     if sm["winner"] not in (None, 0, 1):
         errs.append("summary: winner must be null, 0 or 1")
-    if not (isinstance(sm["damage_dealt"], list) and len(sm["damage_dealt"]) == 2):
-        errs.append("summary: damage_dealt must be a 2-list")
+    for k in ("ticks", "action_count", "invalid_actions"):
+        if not _int(sm[k]) or sm[k] < 0:
+            errs.append(f"summary: {k} must be int >= 0")
+    if not _int(sm["seed"]):  # 負のシードも使われる(play-console の --seed -1 など)
+        errs.append("summary: seed must be int")
+    rate = sm["invalid_action_rate"]
+    if not (_num(rate) and 0 <= rate <= 1):
+        errs.append("summary: invalid_action_rate must be a number in [0, 1]")
     key = "base_hp" if game == "battlecats" else "destruction_pct"
     if key not in sm:
         errs.append(f"summary: missing '{key}'")
+    for k in ("damage_dealt", "money", key):
+        if k in sm and not _pair(sm[k]):
+            errs.append(f"summary: {k} must be [number, number]")
     return errs
+
+
+def _pair(x):
+    """陣営0・1の数値2要素のリスト(bool は数値として扱わない)。"""
+    return isinstance(x, list) and len(x) == 2 and all(_num(e) for e in x)
 
 
 def validate_replay_line(line, game=None):
@@ -239,8 +263,7 @@ def validate_replay_line(line, game=None):
         errs = []
         _need(line, ("schema_version", "game", "seed"), errs, "replay header")
         if not errs:
-            if line["schema_version"] != SCHEMA_VERSION:
-                errs.append(f"replay header: schema_version must be {SCHEMA_VERSION}")
+            errs += check_schema_version(line["schema_version"], "replay header")
             if line["game"] not in GAMES:
                 errs.append("replay header: unknown game")
             else:
@@ -259,10 +282,21 @@ def validate_replay_line(line, game=None):
 
 
 def validate_replay(lines):
-    errs, game = [], None
+    errs, game, last_tick = [], None, None
+    last = len(lines) - 1
     for i, line in enumerate(lines):
         e, game = validate_replay_line(line, game)
         errs += [f"line {i + 1}: {x}" for x in e]
+        t = line.get("type") if isinstance(line, dict) else None
+        if t == "header" and i != 0:
+            errs.append(f"line {i + 1}: replay: header must appear only once, as the first line")
+        elif t == "summary" and i != last:
+            errs.append(f"line {i + 1}: replay: summary must appear only once, as the last line")
+        elif t in ("state", "event") and _int(line.get("tick")):
+            if last_tick is not None and line["tick"] < last_tick:
+                errs.append(f"line {i + 1}: replay: tick {line['tick']} is smaller than the previous tick {last_tick}")
+            else:
+                last_tick = line["tick"]
     if not lines or lines[0].get("type") != "header":
         errs.append("replay: first line must be header")
     if not lines or lines[-1].get("type") != "summary":
@@ -277,9 +311,10 @@ def validate_rule_bot(doc):
     _need(doc, ("schema_version", "game", "rules"), errs, "rule bot")
     if errs:
         return errs
+    errs += check_schema_version(doc["schema_version"], "rule bot")
     game = doc["game"]
     if game not in GAMES:
-        return ["rule bot: unknown game"]
+        return errs + ["rule bot: unknown game"]
     for i, r in enumerate(doc["rules"]):
         w = f"rule[{i}]"
         if not isinstance(r, dict) or "when" not in r or "do" not in r:

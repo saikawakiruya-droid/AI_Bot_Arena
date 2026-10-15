@@ -1,0 +1,22 @@
+{
+  "schema_version": "0.1",
+  "game": "clash",
+  "name": "クラクラ型の構造化ルールの例",
+  "rules": [
+    {"source": "最初の10tickのうちに資金が100以上なら、金鉱を建てる",
+     "when": {"all": [{"var": "tick", "op": "<", "value": 10}, {"var": "money", "op": ">=", "value": 100}]},
+     "do": {"action": "build", "building": "mine", "x": 2, "y": 1}},
+    {"source": "敵ユニットが1体以上いて資金が120以上なら、防衛塔を建てる",
+     "when": {"all": [{"var": "enemy_count", "op": ">=", "value": 1}, {"var": "money", "op": ">=", "value": 120}]},
+     "do": {"action": "build", "building": "tower", "x": 3, "y": 6}},
+    {"source": "資金が60以上なら兵士を訓練する",
+     "when": {"all": [{"var": "money", "op": ">=", "value": 60}]},
+     "do": {"action": "train", "unit": "soldier"}},
+    {"source": "20tick以降は、訓練済みの兵士を出撃させる",
+     "when": {"all": [{"var": "tick", "op": ">=", "value": 20}]},
+     "do": {"action": "deploy", "unit": "soldier", "x": 2, "y": 5}},
+    {"source": "常に待機",
+     "when": "always",
+     "do": {"action": "wait"}}
+  ]
+}

@@ -317,5 +317,18 @@ class AfterFinishTests(unittest.TestCase):
         self.assertIs(m.finish(), r)
 
 
+
+class NegativeSeedTests(unittest.TestCase):
+    """負のシード(play-console の --seed -1 など)でも、リプレイが契約に適合する。"""
+
+    def test_replay_with_negative_seed(self):
+        sc = Scenario("short", seed=-1, max_ticks=20)
+        r = run_match([AgentMock(ThresholdPolicy()), AgentMock(ThresholdPolicy())], sc)
+        lines = r.replay()
+        self.assertEqual(lines[0]["seed"], -1)
+        self.assertEqual(lines[-1]["seed"], -1)
+        self.assertEqual(v.validate_replay(lines), [])
+
+
 if __name__ == "__main__":
     unittest.main()
