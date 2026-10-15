@@ -21,6 +21,11 @@ logger = logging.getLogger("arena_runner")
 ANOMALY_KINDS = ("timeout", "garbage", "oversize", "error", "halted", "startup_failed")
 
 
+# 1回の判断(または起動)で受け取ってよい、要求していない行(古い連番の応答・読めない行)の数の上限。
+# 超えたら出力の氾濫としてコンテナを止める(ホスト側のキューは DockerSession が上限つきで持つ)。
+MAX_UNREQUESTED_LINES = 16
+
+
 class SandboxDecisionError(Exception):
     """コンテナ内ボットの判断の異常。kind は ANOMALY_KINDS のどれか。"""
 
@@ -42,7 +47,7 @@ class SandboxedBot:
         self._started = False
         self.ready = False
         self.halted = False
-        self.halt_reason: Optional[str] = None   # startup_failed / budget_exceeded / exited / oversize / closed
+        self.halt_reason: Optional[str] = None   # startup_failed / budget_exceeded / exited / oversize / flood / closed
         self._closed = False
 
     @property
@@ -61,6 +66,7 @@ class SandboxedBot:
             self._halt("startup_failed", str(e))
             return False
         deadline = self._clock() + self._limits.startup_timeout_s
+        noise = 0
         while True:
             remaining = deadline - self._clock()
             if remaining <= 0:
@@ -71,7 +77,11 @@ class SandboxedBot:
                 self._halt("startup_failed", f"起動中の {r.kind}")
                 return False
             msg = _parse(r.line)
-            if msg is None:
+            if msg is None or msg.get("type") not in ("ready", "load_error"):
+                noise += 1
+                if noise > MAX_UNREQUESTED_LINES:
+                    self._halt("startup_failed", "準備完了の前に要求していない行が多すぎます")
+                    return False
                 continue
             if msg.get("type") == "ready":
                 self.ready = True
@@ -112,6 +122,7 @@ class SandboxedBot:
                 self._halt("budget_exceeded", "考える時間の合計が上限を超えました")
 
     def _await_reply(self, seq: int, deadline: float) -> Any:
+        stale = 0
         while True:
             remaining = deadline - self._clock()
             if remaining <= 0:
@@ -130,7 +141,11 @@ class SandboxedBot:
                 raise SandboxDecisionError("garbage", "JSON のオブジェクトとして読めない応答です")
             msg_seq = msg.get("seq")
             if isinstance(msg_seq, int) and not isinstance(msg_seq, bool) and msg_seq < seq:
-                continue   # 遅れて届いた古い判断への応答は捨てる
+                stale += 1   # 遅れて届いた古い判断への応答は捨てる(多すぎれば氾濫として止める)
+                if stale > MAX_UNREQUESTED_LINES:
+                    self._halt("flood", "要求していない応答が多すぎます")
+                    raise SandboxDecisionError("garbage", "要求していない応答が多すぎます(出力の氾濫)")
+                continue
             kind = msg.get("type")
             if msg_seq != seq:
                 raise SandboxDecisionError("garbage", f"連番が一致しない応答です(seq={msg_seq!r})")

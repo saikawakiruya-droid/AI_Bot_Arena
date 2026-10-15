@@ -4,6 +4,7 @@
 """
 import subprocess
 import sys
+import time
 import unittest
 
 import helpers  # noqa: F401  (sys.path の設定)
@@ -31,6 +32,9 @@ for raw in sys.stdin.buffer:
         out.write(b"b" * 65536 + b"\n")
     elif cmd == "err":
         sys.stderr.write("E" * 10000 + "TAIL-END"); sys.stderr.flush()
+    elif cmd == "flood":
+        for i in range(5000):
+            out.write(b"spam %d\n" % i)
     elif cmd == "exit":
         sys.stderr.write("bye"); sys.stderr.flush(); out.flush(); sys.exit(3)
     out.flush()
@@ -127,6 +131,22 @@ class SessionTests(unittest.TestCase):
         r = sess.receive_line(5.0)
         self.assertEqual(r.kind, "line")
         self.assertEqual(len(r.line), 65536)
+
+    def test_flood_of_unrequested_lines_is_bounded_and_reported(self):
+        runner = FakeCommandRunner()
+        sess = DockerSession(ECHO_ARGS, name="arena-runner-test", max_line_bytes=65536, runner=runner,
+                             max_pending_lines=8)
+        self.addCleanup(sess.close)
+        sess.send_line("flood")
+        deadline = time.monotonic() + 10.0
+        while not sess.flooded and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(sess.flooded)
+        self.assertLessEqual(sess.pending_lines(), 8)            # ホストのメモリは増え続けない
+        self.assertEqual(sess.receive_line(1.0).kind, "oversize")  # 異常として報告し、以降は終了扱い
+        self.assertEqual(sess.receive_line(0.1).kind, "eof")
+        with self.assertRaises(ContainerExited):
+            sess.send_line("echo again")
 
     def test_peer_exit(self):
         sess, _ = self._session()

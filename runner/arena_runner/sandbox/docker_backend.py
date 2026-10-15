@@ -24,6 +24,7 @@ INSTALL_URL = "https://www.docker.com/products/docker-desktop/"
 CHECK_COMMAND = "python runner/run.py check"
 REMOVE_TIMEOUT_S = 15.0         # docker rm -f / docker ps の制限時間
 EXIT_WAIT_S = 5.0               # close 後にプロセスの終了を待つ時間
+MAX_PENDING_LINES = 64          # 受け取ったまま読まれていない行の上限(超えたら出力の氾濫として止める)
 HARNESS_PATH = pathlib.Path(__file__).resolve().parents[1] / "harness" / "bot_host.py"
 
 
@@ -117,14 +118,19 @@ class DockerSession:
     標準出力は読み取りスレッドが readline(上限+1) で読みキューに積む(上限超過は oversize とし、行の残りは読み捨てる)。
     標準エラーは別スレッドで吸い出し末尾 4 KiB を保持する。close は stdin を閉じ、docker rm -f を実行し、
     プロセスの終了を待つ(冪等、2.7)。
+
+    キューは max_pending_lines 行までに限る。ボットが要求されていない行を出し続けてキューがあふれたら
+    (出力の氾濫)、読み取りをやめ、次の receive_line で oversize を返し以降は終了扱いにする
+    (ホストのメモリが増え続けないように)。
     """
 
     def __init__(self, args: list[str], name: str, max_line_bytes: int, runner: CommandRunner,
-                 popen: Callable[..., Any] = subprocess.Popen) -> None:
+                 popen: Callable[..., Any] = subprocess.Popen, max_pending_lines: int = MAX_PENDING_LINES) -> None:
         self.name = name
         self._max = max_line_bytes
         self._runner = runner
-        self._queue: "queue.Queue[ReceiveResult]" = queue.Queue()
+        self._queue: "queue.Queue[ReceiveResult]" = queue.Queue(maxsize=max(1, max_pending_lines))
+        self.flooded = False
         self._eof = False
         self._closed = False
         self._lock = threading.Lock()
@@ -139,6 +145,21 @@ class DockerSession:
         self._out_thread.start()
         self._err_thread.start()
 
+    def _put(self, result: ReceiveResult) -> bool:
+        """キューに積む。あふれたら出力の氾濫として印を付け False(読み取りをやめる)。"""
+        try:
+            self._queue.put_nowait(result)
+            return True
+        except queue.Full:
+            if not self.flooded:
+                self.flooded = True
+                logger.warning("コンテナ %s が要求されていない行を出し続けたため、受け取りをやめます。", self.name)
+            return False
+
+    def pending_lines(self) -> int:
+        """受け取ったまま読まれていない行の数。"""
+        return self._queue.qsize()
+
     def _read_stdout(self) -> None:
         out = self.process.stdout
         try:
@@ -147,15 +168,16 @@ class DockerSession:
                 if not chunk:
                     break
                 if chunk.endswith(b"\n") or len(chunk) <= self._max:
-                    self._queue.put(ReceiveResult("line", _decode_line(chunk)))
+                    if not self._put(ReceiveResult("line", _decode_line(chunk))):
+                        return
                     continue
-                self._queue.put(ReceiveResult("oversize"))
+                if not self._put(ReceiveResult("oversize")):
+                    return
                 while chunk and not chunk.endswith(b"\n"):   # 行の残りを読み捨てる
                     chunk = out.readline(self._max + 1)
         except (OSError, ValueError):
             pass
-        finally:
-            self._queue.put(ReceiveResult("eof"))
+        self._put(ReceiveResult("eof"))
 
     def _read_stderr(self) -> None:
         err = self.process.stderr
@@ -172,7 +194,7 @@ class DockerSession:
             pass
 
     def send_line(self, line: str) -> None:
-        if self._closed or self._eof or self.process.poll() is not None:
+        if self._closed or self._eof or self.flooded or self.process.poll() is not None:
             raise ContainerExited("コンテナは終了しています。")
         try:
             self.process.stdin.write(line.encode("utf-8") + b"\n")
@@ -183,6 +205,9 @@ class DockerSession:
     def receive_line(self, timeout_s: float) -> ReceiveResult:
         if self._closed or self._eof:
             return ReceiveResult("eof")
+        if self.flooded:   # 出力の氾濫: 1回だけ異常として報告し、以降は終了扱い
+            self._eof = True
+            return ReceiveResult("oversize")
         try:
             result = self._queue.get(timeout=max(0.0, timeout_s))
         except queue.Empty:

@@ -106,6 +106,29 @@ class DecideTests(unittest.TestCase):
         self.assertEqual(self._kind(bot).kind, "timeout")
         self.assertEqual(bot.decide({"tick": 2}), {"action": "fresh"})   # 遅れて届いた seq=1 は捨てる
 
+    def test_flood_of_unrequested_replies_halts(self):
+        flood = [_action(0) for _ in range(40)]          # 要求していない(古い連番の)応答を大量に返す
+        bot, sess, _ = make(on_decide=lambda seq, obs: flood + [_action(seq)])
+        with self.assertRaises(SandboxDecisionError) as cm:
+            bot.decide({"tick": 1})
+        self.assertEqual(cm.exception.kind, "garbage")
+        self.assertTrue(bot.halted)
+        self.assertEqual(bot.halt_reason, "flood")
+        self.assertGreaterEqual(sess.close_count, 1)
+        with self.assertRaises(SandboxDecisionError) as cm:
+            bot.decide({"tick": 2})
+        self.assertEqual(cm.exception.kind, "halted")
+
+    def test_few_stale_replies_are_tolerated(self):
+        bot, _, _ = make(on_decide=lambda seq, obs: [_action(0) for _ in range(3)] + [_action(seq)])
+        self.assertEqual(bot.decide({"tick": 1}), {"action": "wait"})
+        self.assertFalse(bot.halted)
+
+    def test_flood_before_ready_is_startup_failure(self):
+        bot, _, _ = make(on_load=lambda: [reply("noise") for _ in range(40)] + [reply({"type": "ready"})])
+        self.assertFalse(bot.ready)
+        self.assertEqual(bot.halt_reason, "startup_failed")
+
     def test_garbage_reply(self):
         for bad in ("not json", "[1, 2]", json.dumps({"type": "hello", "seq": 1}),
                     json.dumps({"type": "action", "seq": 1})):
