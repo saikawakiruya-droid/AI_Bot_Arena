@@ -3,17 +3,29 @@
 計画(5.1〜5.3, 9.1): 組 × シナリオ × シード × 陣営の位置2通り。pair_key は
 「相手の版|シナリオ|シード|挑戦者の陣営」で、改善前後の比較の対応づけに使う。
 空の一覧・未知の名前は計画の段階で ConfigError(5.5)。試合数の上限超過は LimitExceededError(7.2)。
+
+1試合(2.6, 2.7, 5.7, 6.4, 11.2, 11.3): 両陣営のボットを BotFactory で作り(script は陣営ごとに新しいコンテナ)、
+SeatRecorder で包んでエンジンで対戦させ、finally で両方を閉じる。リプレイの検証に失敗した・エンジンが
+例外を出した試合は engine_error を入れた記録にする。holdout はリプレイを書かず、記録にも詳細を含めない。
 """
 from __future__ import annotations
 
+import logging
+import pathlib
 from collections.abc import Callable, Sequence
 from typing import Any, Optional
+
+from arena_interface.replay import write_jsonl
+from arena_interface.validate import validate_replay
 
 from .builtin_bots import get_builtin
 from .errors import ConfigError, LimitExceededError
 from .games import get_game
+from .recorder import SeatRecorder
 from .settings import RunLimits, load_settings
-from .types import BOT_KINDS, BotRef, MatchSpec
+from .types import BOT_KINDS, BotRef, MatchRecord, MatchSpec, SeatStats
+
+logger = logging.getLogger("arena_runner")
 
 GamesFn = Callable[[str], Any]   # ゲーム名 → GameAdapter
 _GAUNTLET_SPLITS = ("dev", "holdout", "free")
@@ -108,3 +120,61 @@ def check_plan_size(plan: list[MatchSpec], limits: RunLimits) -> None:
     limits.validate()
     if len(plan) > limits.max_matches:
         raise LimitExceededError.for_matches(len(plan), limits.max_matches)
+
+
+def _close_all(bots: list[Any]) -> None:
+    for bot in bots:
+        try:
+            bot.close()
+        except Exception as e:  # 1つの後片付けの失敗で他を閉じ損ねない
+            logger.warning("ボットの後片付けに失敗しました(%s)。", e)
+
+
+def run_match_spec(spec: MatchSpec, factory: Any, games: GamesFn, replay_dir: Optional[pathlib.Path]) -> MatchRecord:
+    """1試合を行い MatchRecord を返す。dev / free のリプレイは replay_dir/<index>.jsonl に契約の形式で保存する。"""
+    adapter = games(spec.game)
+    scenario = adapter.scenario(spec.scenario, spec.seed)
+    fingerprint = adapter.rules_fingerprint(spec.scenario)
+    bots: list[Any] = []
+    try:
+        for seat, ref in enumerate(spec.seats):
+            bots.append(factory.create(ref, spec.game, spec.seed, seat))
+        recorders = (SeatRecorder(bots[0]), SeatRecorder(bots[1]))
+        logger.info("試合 %d を始めます(%s %s seed=%d %s vs %s)。", spec.index, spec.game, spec.scenario,
+                    spec.seed, spec.seats[0], spec.seats[1])
+        try:
+            result = adapter.run(recorders, scenario)
+        except Exception as e:  # エンジンの異常はその試合だけの記録にする
+            logger.warning("試合 %d でエンジンが異常終了しました(%s)。", spec.index, e)
+            return _record(spec, recorders, None, fingerprint, None, f"エンジンが異常終了しました: {e}")
+    finally:
+        _close_all(bots)
+
+    summary = result.summary
+    try:
+        lines = result.replay()
+        errors = validate_replay(lines)
+    except Exception as e:
+        lines, errors = None, [str(e)]
+    if errors:
+        detail = "; ".join(str(x) for x in errors[:5])
+        logger.warning("試合 %d のリプレイが検証を通りません(%s)。", spec.index, detail)
+        return _record(spec, recorders, summary, fingerprint, None, f"リプレイの検証に失敗しました: {detail}")
+
+    replay_path: Optional[str] = None
+    if spec.split != "holdout" and replay_dir is not None:
+        path = pathlib.Path(replay_dir) / f"{spec.index}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_jsonl(path, lines)
+        replay_path = str(path)
+    return _record(spec, recorders, summary, fingerprint, replay_path, None)
+
+
+def _record(spec: MatchSpec, recorders: tuple[SeatRecorder, SeatRecorder], summary: Optional[dict],
+            fingerprint: str, replay_path: Optional[str], engine_error: Optional[str]) -> MatchRecord:
+    dealt = list((summary or {}).get("damage_dealt") or [0, 0])
+    seats: tuple[SeatStats, SeatStats] = (recorders[0].stats(int(dealt[0]), int(dealt[1])),
+                                          recorders[1].stats(int(dealt[1]), int(dealt[0])))
+    winner = (summary or {}).get("winner")
+    ticks = int((summary or {}).get("ticks") or 0)
+    return MatchRecord(spec, winner, ticks, seats, fingerprint, replay_path, engine_error)
