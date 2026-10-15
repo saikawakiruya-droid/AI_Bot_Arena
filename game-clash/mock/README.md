@@ -15,3 +15,8 @@
 ## ルール
 - 他ノードとのやり取りは `arena-interface` の形式だけを使う。他ノードの内部実装に依存しない
 - 作業の会話ログは `docs/conversation_log/`、意思決定は `docs/decisions.md`(ルート)に残す
+
+## 段階実行の試合(`Match`)
+- `Match(scenario, provenance=False)`: 判断1回・1tickずつ進められる試合。試合ループの規則はここだけに置き、`run_match` はこれを回すだけ(結果は従来と同じ)
+- 回し方: `finished()` が偽の間、`at_decision_point()` なら `observe(0)`, `observe(1)` → 陣営ごとに `open_decision(p)` →(decide。例外なら `record_bot_error(p, e)`)→ `apply(p, action)`。続いて `advance()`。最後に `finish()`(冪等)
+- `stop(player)`: 打ち切り。`player` が陣営なら `match_end.stopped_by`、`None`(外部からの打ち切り)なら `match_end.aborted=True`
