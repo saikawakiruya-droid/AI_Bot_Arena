@@ -59,6 +59,14 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/store.py` | 試合ログ(`match_log.jsonl`: 見出し・全記録・締め)とリプレイ(`replay.jsonl`、契約の検証つき)の保存 |
 | `live_arena/broker.py` | リアルタイム配信の中継(SSE の接続ごとの送信・再送・状態フレームのまとめ) |
 
+## 判断の確定(`decisions.py`)
+
+- 判断の ID は `t{実行する tick}p{陣営}`。エージェントへの依頼の ID(`request_id`)は、観測を作った判断点の判断の ID。
+- 同期モードでは、依頼の ID と判断の ID は同じ。
+- リアルタイムモードでは、判断点 D_k で送った依頼(ID `t{D_k}p{陣営}`)への応答を次の判断点 D_{k+1} で実行する。そのため、エージェントのログ(`kind: agent`)の `decision_id`・`data.request_id`、応答が届いた時点で出る承認待ち(自動一時停止の要求・画面の承認待ち)の ID は `t{D_k}p{陣営}` で、実際に実行される判断の ID は `t{D_{k+1}}p{陣営}` になる。判断の記録の `obs_tick` が D_k、`exec_tick` が D_{k+1}。
+- エージェントのログの `data.type`: `request`(依頼)、`reply`(応答)、`error`(例外)、`late_reply`(期限後に届き破棄した応答)、`discarded_proposal`(人間が判断点の前に決めた提案を、予約の優先や操作者の変更で使わずに破棄)。
+- 判断モードを変えたときは、送信中の依頼は次の判断点で期限切れになり、その応答は `late_reply` として破棄する。
+
 ## テスト
 
 テスト置き場は `tests/live-arena/`(説明は `tests/live-arena/README.md`)。リポジトリのルートで:
