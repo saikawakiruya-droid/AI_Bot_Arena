@@ -1,6 +1,6 @@
 """ターミナルの操作(python runner/run.py <command>、12.1〜12.3)。
 
-- check / register / versions / adopt(と後のタスクで足す総当たり・評価)
+- check / register / versions / tournament / evaluate / adopt
 - 成功は要点を日本語で表示して終了コード0。RunnerError(引数の誤りを含む)は原因と次の操作を
   標準エラーに表示して2、想定外の例外は1
 - runner はテストが偽の部品を差し込んだ窓口を渡すためのもの。コマンドの引数・設定ファイルから
@@ -17,9 +17,11 @@ from .errors import ConfigError, RunnerError
 from .sandbox.policy import STATE_JA
 from .sandbox.protocol import DockerState
 from .settings import SandboxSettings
+from .types import BotRef
 
 PROG = "python runner/run.py"
 VERDICT_JA = {"adopt": "採用", "reject": "却下", "inconclusive": "判定不能"}
+DEFAULT_SEEDS = [1, 2, 3]
 
 
 def use_utf8_output() -> None:
@@ -68,9 +70,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ref(text: str) -> BotRef:
+    return BotRef.parse(text)   # 不正な表記は正しい表記の例つきの ConfigError
+
+
 def _add_run_commands(sub: Any) -> None:
-    """総当たり・評価のコマンド(8.2 で足す)。"""
-    return None
+    p = sub.add_parser("tournament", help="ボットの総当たり(すべての組 × シナリオ × シード × 両陣営)",
+                       prog=f"{PROG} tournament")
+    p.add_argument("--game", required=True, help="ゲーム名(battlecats / clash)")
+    p.add_argument("--bots", required=True, nargs="+", metavar="REF",
+                   help="参加するボットの版(例: builtin:rush@1 script:my_bot@3)")
+    p.add_argument("--scenarios", nargs="+", default=None, help="シナリオ(既定: そのゲームのすべて)")
+    p.add_argument("--seeds", nargs="+", type=int, default=None,
+                   help=f"乱数シード(既定: {' '.join(map(str, DEFAULT_SEEDS))})")
+
+    p = sub.add_parser("evaluate", help="修正前と修正後の版を同じ条件の組で比べて採用/却下を判定する",
+                       prog=f"{PROG} evaluate")
+    p.add_argument("--game", required=True, help="ゲーム名(battlecats / clash)")
+    p.add_argument("--after", required=True, metavar="REF", help="修正後の版(例: script:my_bot@3)")
+    p.add_argument("--before", default=None, metavar="REF", help="修正前の版(既定: 採用中の版)")
+    p.add_argument("--conditions", type=pathlib.Path, default=None,
+                   help="条件の組のファイル(既定: runner/conditions/<game>.json)")
 
 
 # ---- 各コマンド ----------------------------------------------------------------
@@ -134,6 +154,73 @@ def cmd_versions(runner: Any, args: argparse.Namespace) -> int:
     return 0
 
 
+def _ci(ci: Any) -> str:
+    return "区間なし" if ci is None else f"{ci[0]:.3f}〜{ci[1]:.3f}"
+
+
+def _metrics_line(m: Any) -> str:
+    eff = "算出不可" if m.resource_efficiency is None else f"{m.resource_efficiency:.3f}"
+    return (f"試合 {m.games}(勝 {m.wins} 負 {m.losses} 分 {m.draws}) 得点率 {m.score_rate:.3f}"
+            f"(95%区間 {_ci(m.score_rate_ci)}) 与ダメージ平均 {m.avg_damage_dealt:.1f} "
+            f"被ダメージ平均 {m.avg_damage_taken:.1f} 資源の効率 {eff} 無効行動率 {m.invalid_action_rate:.4f} "
+            f"異常の率 {m.anomaly_rate:.4f}")
+
+
+def _diff_line(d: Any) -> str:
+    if d is None or d.pairs == 0:
+        return "比べられる対がありません"
+    return f"平均 {d.mean:+.3f}(95%区間 {_ci(d.ci)}、対の数 {d.pairs})"
+
+
+def _replay_dir(paths: list[str]) -> str:
+    return str(pathlib.Path(paths[0]).parent) if paths else "なし"
+
+
+def cmd_tournament(runner: Any, args: argparse.Namespace) -> int:
+    bots = [_ref(t) for t in args.bots]
+    scenarios = args.scenarios if args.scenarios is not None else runner.games(args.game).scenario_names()
+    seeds = args.seeds if args.seeds is not None else list(DEFAULT_SEEDS)
+    rep = runner.tournament(args.game, bots, scenarios, seeds)
+    print(f"総当たり: {rep.game} 試合数 {rep.matches}(シナリオ {' '.join(scenarios)}、シード "
+          f"{' '.join(map(str, seeds))}、{rep.elapsed_s:.1f} 秒、評価 {rep.evaluation_id})")
+    if rep.truncated:
+        print("打ち切り: 最大の実行時間を超えたため、完了した試合だけの結果です。")
+    for b in sorted(rep.bots, key=lambda b: -rep.metrics[str(b)].score_rate):
+        print(f"  {b}  {_metrics_line(rep.metrics[str(b)])}")
+    for e in rep.engine_errors:
+        print(f"エンジンの異常(集計から除外): {e}")
+    print(f"リプレイ: {len(rep.replay_paths)} 件({_replay_dir(rep.replay_paths)})")
+    return 0
+
+
+def cmd_evaluate(runner: Any, args: argparse.Namespace) -> int:
+    after = _ref(args.after)
+    before = _ref(args.before) if args.before is not None else None
+    rep = runner.evaluate(args.game, after, before=before, conditions=args.conditions)
+    print(f"評価 {rep.evaluation_id}: {rep.game} 条件の組 {rep.condition_set_id} 試合数 {rep.matches}"
+          f"({rep.elapsed_s:.1f} 秒)")
+    print(f"修正前 {rep.before} → 修正後 {rep.after}")
+    print(f"判定 {rep.decision_id}: {VERDICT_JA.get(rep.verdict, rep.verdict)}")
+    print("理由:")
+    for reason in rep.reasons_ja:
+        print(f"  - {reason}")
+    print(f"未使用条件の得点の差(修正後 − 修正前): {_diff_line(rep.holdout)}")
+    print(f"開発用の得点の差(修正後 − 修正前): {_diff_line(rep.dev)}")
+    for label, metrics in (("開発用", rep.dev_metrics), ("未使用条件", rep.holdout_metrics)):
+        for side, name in (("before", "修正前"), ("after", "修正後")):
+            print(f"  {label} {name}: {_metrics_line(metrics[side])}")
+    if rep.truncated:
+        print("打ち切り: 最大の実行時間を超えたため、完了した試合だけの結果です。")
+    for e in rep.engine_errors:
+        print(f"エンジンの異常(集計から除外): {e}")
+    for w in rep.warnings_ja:
+        print(f"警告: {w}")
+    print(f"開発用の試合のリプレイ: {len(rep.replay_paths)} 件({_replay_dir(rep.replay_paths)})")
+    if rep.verdict == "adopt" and rep.after.kind == "script":
+        print(f"次の操作: 採用を記録するには `{PROG} adopt {rep.decision_id}` を実行してください。")
+    return 0
+
+
 def cmd_adopt(runner: Any, args: argparse.Namespace) -> int:
     ref = runner.adopt(args.decision_id)
     print(f"採用中の版を {ref} にしました(判定 {args.decision_id})。")
@@ -144,6 +231,8 @@ COMMANDS: dict[str, Callable[[Any, argparse.Namespace], int]] = {
     "check": cmd_check,
     "register": cmd_register,
     "versions": cmd_versions,
+    "tournament": cmd_tournament,
+    "evaluate": cmd_evaluate,
     "adopt": cmd_adopt,
 }
 
