@@ -224,6 +224,16 @@ class RealtimeApprovalTests(unittest.TestCase):
         r0, _ = h.c.take()
         self.assertEqual(r0.decided_by, "approved")
 
+    def test_switch_to_sync_does_not_pause_on_old_proposal(self):
+        h = approval_harness(self, mode="realtime", operators=("agent_approval", "human"))
+        h.open(0)
+        h.c.take()
+        h.c.set_mode("sync")
+        h.open(5)                                          # 同期で tick 5 を開いている
+        self.assertIsNone(h.reply(0, SPAWN))               # t0p0 の古い提案で一時停止しない
+        self.assertEqual(h.c.waiting_for(), [{"player": 0, "what": "agent"}, {"player": 1, "what": "human"}])
+        self.assertEqual(h.reply(0, ARCHER), ApprovalEvent(0, "t5p0"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -162,6 +162,8 @@ class DecisionCoordinator:
         return events
 
     def _open_sync(self, side, t, observation, now):
+        for req in self._outstanding[side.player].values():   # 前の判断点までの依頼は、ここで期限切れ
+            req.late = True
         self._ready[side.player] = None
         self._proposals[side.player].clear()
         if self._use_reservation(side, t):
