@@ -290,5 +290,21 @@ class ProvenanceTests(unittest.TestCase):
                     self.assertEqual(v.validate_cause(e["cause"]), [], e)
 
 
+class AfterFinishTests(unittest.TestCase):
+    def test_early_finish_freezes_match(self):
+        m = Match("basic")
+        r = m.finish()  # 判断点(tick 0)で早めに終える
+        n_events, n_states, n_actions = len(r.events), len(r.states), len(r.actions)
+        self.assertTrue(m.finished())
+        self.assertFalse(m.at_decision_point())
+        with self.assertRaises(RuntimeError):
+            m.apply(0, {"action": "wait"})
+        self.assertEqual(m.advance(), [])
+        self.assertEqual(m.tick, 0)
+        self.assertEqual((len(r.events), len(r.states), len(r.actions)), (n_events, n_states, n_actions))
+        self.assertEqual(r.events[-1]["event"], "match_end")
+        self.assertIs(m.finish(), r)
+
+
 if __name__ == "__main__":
     unittest.main()
