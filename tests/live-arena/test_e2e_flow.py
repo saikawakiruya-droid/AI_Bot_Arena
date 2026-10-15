@@ -74,7 +74,7 @@ class Base(unittest.TestCase):
         return s
 
     def saved_log(self, snap):
-        return read_jsonl(os.path.join(snap["saved"], "match_log.jsonl"))
+        return read_jsonl(os.path.join(self.h.out_dir, snap["saved"], "match_log.jsonl"))
 
 
 class ApprovalFlowTest(Base):
@@ -233,7 +233,7 @@ class SpeedDeterminismTest(Base):
                     self.control("resume")
                     final = self.h.wait_state(lambda x: x["run_state"] == "finished" and x["saved"] is not None
                                               and x["speed"] == speed)
-                    replays.append(read_jsonl(os.path.join(final["saved"], "replay.jsonl")))
+                    replays.append(read_jsonl(os.path.join(self.h.out_dir, final["saved"], "replay.jsonl")))
                 self.assertEqual(replays[0], replays[1])
                 self.assertEqual(replays[0], replays[2])
                 self.assertEqual(validate_replay(replays[0]), [])

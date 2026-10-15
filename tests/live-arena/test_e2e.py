@@ -156,7 +156,7 @@ class SpectateAndReserveMixin(E2EBase):
         self.assertLess(reserve_seq, decisions[f"t{interval}p0"]["seq"])
 
         # 9.1, 9.2: 試合ログ(JSONL)とリプレイの保存
-        folder = final["saved"]
+        folder = os.path.join(self.h.out_dir, final["saved"])
         log_lines = read_jsonl(os.path.join(folder, "match_log.jsonl"))
         head, body, foot = log_lines[0], log_lines[1:-1], log_lines[-1]
         self.assertEqual((head["type"], head["game"], head["scenario"], head["seed"]),
@@ -223,7 +223,7 @@ class SpectateAndReserveMixin(E2EBase):
         self.assertEqual(kinds, [("resume", 0), ("pause", 0), ("reserve", 0), ("step", 0), ("next_decision", 1),
                                  ("operator", i), ("speed", i), ("resume", i)])
         self.assert_attribution(entries)
-        foot = read_jsonl(os.path.join(final["saved"], "match_log.jsonl"))[-1]
+        foot = read_jsonl(os.path.join(self.h.out_dir, final["saved"], "match_log.jsonl"))[-1]
         self.assertEqual(foot["decisions"]["human_involved"], 1)
 
 

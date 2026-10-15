@@ -159,7 +159,8 @@ class SaveTest(unittest.TestCase):
         h.start(max_ticks=10, speed="max")
         h.submit("resume")
         snap = h.wait_for(lambda s: s["run_state"] == "finished" and s["saved"] is not None)
-        folder = pathlib.Path(snap["saved"])
+        self.assertEqual(snap["saved"], os.listdir(h.out_dir)[0])            # プロジェクトの外: フォルダ名だけ
+        folder = pathlib.Path(h.out_dir) / snap["saved"]
         self.assertTrue((folder / "match_log.jsonl").is_file())
         self.assertTrue((folder / "replay.jsonl").is_file())
         self.assertEqual(os.listdir(h.out_dir), [folder.name])
@@ -168,10 +169,32 @@ class SaveTest(unittest.TestCase):
         saved = system(h, "saved")
         self.assertEqual(len(saved), 1)
         self.assertIn("保存", saved[0].text)
+        self.assertEqual(saved[0].data["folder"], snap["saved"])
+        for text in (saved[0].text, *map(str, saved[0].data.values())):
+            self.assertNotIn(h.out_dir, text)                               # ローカルの絶対パスを出さない
         self.assertGreater(saved[0].seq, system(h, "match_end")[0].seq)
         self.assertEqual(h.states[-1]["saved"], snap["saved"])
         self.assertEqual(h.submit("end").status, 409)                     # 終わった試合は2回保存しない
         self.assertEqual(len(os.listdir(h.out_dir)), 1)
+
+    def test_saved_inside_project_is_shown_relative_to_it(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = pathlib.Path(tmp.name)
+        out_dir = root / "live-arena" / "runs"
+        with mock.patch("live_arena.runner.PROJECT_ROOT", root):
+            h = Harness(self, out_dir=str(out_dir))
+        h.start()
+        self.assertTrue(h.submit("end").ok)
+        snap = h.runner.snapshot()
+        name = os.listdir(out_dir)[0]
+        self.assertEqual(snap["saved"], f"live-arena/runs/{name}")
+        saved = system(h, "saved")[0]
+        self.assertIn(f"live-arena/runs/{name}", saved.text)
+        self.assertEqual(saved.data["log"], f"live-arena/runs/{name}/match_log.jsonl")
+        self.assertEqual(saved.data["replay"], f"live-arena/runs/{name}/replay.jsonl")
+        for text in (snap["saved"], saved.text, *map(str, saved.data.values())):
+            self.assertNotIn(tmp.name, text)
 
     def test_aborted_match_is_saved(self):
         h = Harness(self)
@@ -194,6 +217,9 @@ class SaveTest(unittest.TestCase):
         self.assertEqual(snap["run_state"], "finished")
         self.assertIsNone(snap["saved"])
         self.assertIn("保存", snap["save_error"])
+        for shown in (snap["save_error"], system(h, "save_failed")[0].text):   # 理由にもローカルの絶対パスを出さない
+            self.assertNotIn(tmp.name, shown)
+            self.assertNotIn(tmp.name.replace("\\", "\\\\"), shown)
         self.assertIsNotNone(snap["result"])                               # 結果の表示は続ける
         failed = system(h, "save_failed")
         self.assertEqual(len(failed), 1)
