@@ -18,27 +18,39 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from play_console.commands import build_menu
+from arena_interface.validate import validate_action
+from play_console.commands import ArgRequest, Meta, ParseError, build_menu, parse_line
 from play_console.messages import help_text
 
 from .broker import SseBroker
 from .clock import RealClock
 from .games import list_options
-from .runner import MatchRunner
+from .decisions import APPROVAL_CHOICES
+from .runner import Command, MatchRunner
 
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
 MAX_BODY_BYTES = 64 * 1024
 STATIC_DIR = pathlib.Path(__file__).resolve().parent / "static"
 _DISCARD_LIMIT = 1024 * 1024          # 大きすぎる本文を読み捨てる上限(これを超えたら読まずに閉じる)
+_SIMPLE_CONTROLS = ("pause", "resume", "step", "next_decision", "end")
+_CONTROLS = _SIMPLE_CONTROLS + ("speed", "mode")
 
 
 class HttpError(Exception):
     """HTTP のエラー応答(status と日本語の理由)。"""
 
-    def __init__(self, status, message):
+    def __init__(self, status, message, extra=None):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.extra = extra or {}
+
+
+class _HelpReply(HttpError):
+    """コマンド行の help: 予約はせず、play-console と同じヘルプを返す(400、error と help に同じ文)。"""
+
+    def __init__(self, text):
+        super().__init__(400, text, {"help": text})
 
 
 def parse_player(value):
@@ -137,7 +149,83 @@ class LiveServer:
         raise HttpError(404, f"「{path}」は見つかりません")
 
     def post(self, path, body):
-        raise HttpError(404, f"「{path}」は見つかりません")
+        handler = _POST_ROUTES.get(path)
+        if handler is None:
+            raise HttpError(404, f"「{path}」は見つかりません")
+        return handler(self, body)
+
+    def _submit(self, name, args=None, reply=None):
+        """試合スレッドへ命令し、結果を HTTP の応答(200 か日本語の理由つきのエラー)にする。"""
+        result = self.runner.submit(Command(name, dict(args or {})))
+        if not result.ok:
+            raise HttpError(result.status or 500, result.error or "操作に失敗しました")
+        out = {"ok": True}
+        out.update(result.data or {})
+        out.update(reply or {})
+        return 200, out
+
+    def _post_match(self, body):
+        return self._submit("start", {"config": body})
+
+    def _post_control(self, body):
+        command = body.get("command")
+        if command in _SIMPLE_CONTROLS:
+            return self._submit(command)
+        if command == "speed":
+            return self._submit("speed", {"speed": body.get("speed")})
+        if command == "mode":
+            return self._submit("mode", {"mode": body.get("mode")})
+        raise HttpError(400, f"進行の操作「{command}」はありません。選べる値: {', '.join(_CONTROLS)}")
+
+    def _post_operator(self, body):
+        player = parse_player(body.get("player"))
+        return self._submit("operator", {"player": player, "operator": body.get("operator")})
+
+    def _post_reserve(self, body):
+        player = parse_player(body.get("player"))
+        action = self._parse_line(player, body.get("line"))
+        return self._submit("reserve", {"player": player, "action": action}, reply={"action": action})
+
+    def _post_cancel(self, body):
+        return self._submit("cancel_reservation", {"player": parse_player(body.get("player"))})
+
+    def _post_approval(self, body):
+        player = parse_player(body.get("player"))
+        choice = body.get("choice")
+        if choice not in APPROVAL_CHOICES:
+            raise HttpError(400, f"承認の選択「{choice}」はありません。選べる値: {', '.join(APPROVAL_CHOICES)}")
+        action = self._parse_line(player, body.get("line")) if choice == "replace" else None
+        return self._submit("approval", {"player": player, "choice": choice, "action": action})
+
+    def _post_note(self, body):
+        player = parse_player(body.get("player"))
+        text = body.get("text")
+        if text is not None and not isinstance(text, str):
+            raise HttpError(400, "指示メモは文字列で指定してください")
+        return self._submit("note", {"player": player, "text": text or ""})
+
+    def _parse_line(self, player, line):
+        """コマンド行を play-console と同じ規則で行動にする。解釈できなければ日本語の理由で 400。"""
+        if not isinstance(line, str):
+            raise HttpError(400, "コマンド(line)を文字列で指定してください")
+        snap = self.runner.snapshot()
+        if snap.get("match_id") is None or not snap.get("observations"):
+            raise HttpError(409, "試合がありません。先に試合を開始してください")
+        game, obs, cat = snap["game"], snap["observations"][player], snap["catalog"]
+        try:
+            parsed = parse_line(game, line, build_menu(game, obs, cat), obs, cat)
+        except ParseError as e:
+            raise HttpError(400, str(e)) from None
+        if isinstance(parsed, ArgRequest):
+            raise HttpError(400, f"引数が足りません。続けて入力してください: {parsed.prompt}")
+        if parsed is Meta.HELP:
+            raise _HelpReply(help_text(game, cat, obs))
+        if isinstance(parsed, Meta):
+            raise HttpError(400, f"「{line.strip()}」はこの画面では使えません(状態は画面に表示されています)")
+        errors = validate_action(parsed, game)   # 二重の防御(parse_line も検証済み)
+        if errors:
+            raise HttpError(400, "行動の形式が正しくありません: " + "; ".join(errors))
+        return parsed
 
     def _menu(self, query):
         player = parse_player((query.get("player") or [None])[0])
@@ -146,6 +234,17 @@ class LiveServer:
             raise HttpError(404, "試合がありません。先に試合を開始してください")
         game, obs, cat = snap["game"], snap["observations"][player], snap["catalog"]
         return {"ok": True, "items": menu_items(game, obs, cat), "help": help_text(game, cat, obs)}
+
+
+_POST_ROUTES = {
+    "/api/match": LiveServer._post_match,
+    "/api/control": LiveServer._post_control,
+    "/api/operator": LiveServer._post_operator,
+    "/api/reserve": LiveServer._post_reserve,
+    "/api/reserve/cancel": LiveServer._post_cancel,
+    "/api/approval": LiveServer._post_approval,
+    "/api/note": LiveServer._post_note,
+}
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -174,8 +273,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _send_json(self, status, data):
         self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
-    def _send_error(self, status, message):
-        self._send_json(status, {"ok": False, "error": message})
+    def _send_error(self, status, message, extra=None):
+        self._send_json(status, dict({"ok": False, "error": message}, **(extra or {})))
 
     def _check_host(self):
         if self.headers.get("Host", "") not in self.live.allowed_hosts():
@@ -186,7 +285,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._check_host()
             fn()
         except HttpError as e:
-            self._send_error(e.status, e.message)
+            self._send_error(e.status, e.message, e.extra)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except Exception as e:  # サーバーは落とさない
