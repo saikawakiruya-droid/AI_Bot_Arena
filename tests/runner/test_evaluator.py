@@ -62,6 +62,21 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual(d.after_metrics, summarize(records, AFTER)["all"])
         self.assertEqual(d.holdout, paired_diff(records, BEFORE, AFTER, "holdout"))
 
+    def test_rates_count_only_challenger_seats(self):
+        """修正前・修正後が相手として出た試合(条件の組の相手に含まれる場合)は、率の判定に数えない。"""
+        records = improved("dev") + improved("holdout", start=100)
+        # 修正前が挑戦者、修正後が相手の陣営に入った試合。相手側の修正後は異常だらけ
+        spec = MatchSpec(500, "battlecats", "basic", 77, (BEFORE, AFTER), "dev", f"{AFTER}|basic|77|0")
+        records.append(MatchRecord(spec, 0, 100, (stats(), stats(actions=100, anomalies=300)), "fp-basic", None, None))
+        # 修正後が挑戦者、修正前が相手の陣営に入った試合。相手側の修正前は無効な行動だらけ
+        spec = MatchSpec(501, "battlecats", "basic", 78, (AFTER, BEFORE), "dev", f"{BEFORE}|basic|78|0")
+        records.append(MatchRecord(spec, 0, 100, (stats(), stats(invalid=100)), "fp-basic", None, None))
+        d = Evaluator().decide(records, BEFORE, AFTER, truncated=False)
+        self.assertEqual(d.verdict, "adopt", d.reasons_ja)
+        self.assertEqual(d.after_metrics.anomaly_rate, 0.0)
+        self.assertEqual(d.before_metrics.invalid_action_rate, 0.0)
+        self.assertEqual(d.after_metrics.games, 41)   # 挑戦者として出た試合だけ(相手として出た1試合を除く)
+
     def test_defaults(self):
         r = DecisionRule()
         self.assertEqual((r.min_holdout_pairs, r.max_invalid_rate_increase, r.max_anomaly_rate, r.z),

@@ -125,6 +125,24 @@ def summarize(records: list[MatchRecord], bot: BotRef, by: By = "all") -> dict[s
     return {k: acc.metrics() for k, acc in sorted(groups.items())}
 
 
+def challenger_summary(records: list[MatchRecord], bot: BotRef) -> BotMetrics:
+    """bot が挑戦者(pair_key の最後の項目の陣営)として出た試合だけの指標。
+
+    改善前後の比較で、修正前・修正後が相手として出た試合(条件の組の相手に含まれる場合)を判定の率に混ぜない。
+    """
+    acc = _Acc()
+    for r in records:
+        if r.engine_error is not None:
+            continue
+        try:
+            seat = int(r.spec.pair_key.rsplit("|", 1)[-1])
+        except ValueError:
+            continue
+        if seat in (0, 1) and r.spec.seats[seat] == bot:
+            acc.add(r, seat)
+    return acc.metrics()
+
+
 def _challenger_seat(record: MatchRecord, before: BotRef, after: BotRef) -> int | None:
     """pair_key の最後の項目(挑戦者の陣営)から挑戦者の陣営を得る。読めなければ版で探す。"""
     try:

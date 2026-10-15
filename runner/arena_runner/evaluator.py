@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Literal
 
-from .metrics import BotMetrics, PairedDiff, paired_diff, summarize
+from .metrics import BotMetrics, PairedDiff, challenger_summary, paired_diff
 from .types import BotRef, MatchRecord
 
 Verdict = Literal["adopt", "reject", "inconclusive"]
@@ -59,8 +59,9 @@ class Evaluator:
                rule: DecisionRule = DecisionRule()) -> Decision:
         dev = paired_diff(records, before, after, "dev", z=rule.z)
         holdout = paired_diff(records, before, after, "holdout", z=rule.z)
-        before_m = summarize(records, before)["all"]
-        after_m = summarize(records, after)["all"]
+        # 率の判定は挑戦者として出た試合だけで行う(相手として出た試合を混ぜない)
+        before_m = challenger_summary(records, before)
+        after_m = challenger_summary(records, after)
 
         def decision(verdict: Verdict, reasons: list[str]) -> Decision:
             return Decision(verdict, reasons, rule, dev, holdout, before_m, after_m)

@@ -18,7 +18,7 @@ from .conditions import ConditionSet, default_condition_path, load_condition_set
 from .errors import ConfigError
 from .evaluator import DecisionRule, Evaluator
 from .games import GameAdapter, get_game
-from .metrics import BotMetrics, PairedDiff, summarize
+from .metrics import BotMetrics, PairedDiff, challenger_summary, summarize
 from .sandbox.policy import BotFactory
 from .sandbox.protocol import ContainerBackend, DockerStatus
 from .settings import RunLimits, SandboxSettings, Settings, load_settings
@@ -237,8 +237,8 @@ class ArenaRunner:
             evaluation_id=eid, decision_id=did, game=game, condition_set_id=cs.id, before=before, after=after,
             verdict=decision.verdict, reasons_ja=list(decision.reasons_ja), rule=rule, dev=decision.dev,
             holdout=decision.holdout,
-            dev_metrics={"before": summarize(dev, before)["all"], "after": summarize(dev, after)["all"]},
-            holdout_metrics={"before": summarize(holdout, before)["all"], "after": summarize(holdout, after)["all"]},
+            dev_metrics={"before": challenger_summary(dev, before), "after": challenger_summary(dev, after)},
+            holdout_metrics={"before": challenger_summary(holdout, before), "after": challenger_summary(holdout, after)},
             matches=len(records), truncated=result.truncated, elapsed_s=result.elapsed_s, dev_records=dev,
             replay_paths=[r.replay_path for r in dev if r.replay_path], engine_errors=_engine_errors(records),
             fingerprints=fingerprints, holdout_usage=usage, warnings_ja=warnings)
