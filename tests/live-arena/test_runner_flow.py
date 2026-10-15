@@ -100,6 +100,34 @@ class ApprovalTest(unittest.TestCase):
         snap = h.runner.snapshot()
         self.assertEqual((snap["run_state"], snap["pause_reason"], snap["tick"]), ("paused", "user", 0))
 
+    def test_proposal_while_paused_auto_pauses_on_resume(self):
+        h = Harness(self, gated=True)
+        h.start(max_ticks=10, operators=("agent_approval", "agent"))
+        agents = h.agents[-1]
+        self.assertTrue(h.submit("next_decision").ok)
+        h.wait_state("paused", pause_reason="decision_point")
+        agents[1].release(WAIT)
+        agents[0].release(SPAWN)
+        h.wait_for(lambda s: s["approvals"][0] is not None)               # 一時停止中に提案が届く
+        self.assertTrue(h.submit("resume").ok)
+        snap = h.wait_state("paused", pause_reason="approval")            # 再開すると承認待ちで止まる
+        self.assertEqual(snap["tick"], 0)
+        self.assertTrue(h.submit("approval", player=0, choice="approve").ok)
+        self.assertNotEqual(h.runner.snapshot()["run_state"], "paused")   # 元の再生状態(再生中)へ
+        agents[1].release(WAIT)
+        agents[0].release(SPAWN)
+        h.wait_state("paused", pause_reason="approval", tick=5)
+        self.assertEqual(decided(h)["t0p0"], "approved")
+
+    def test_resume_after_approval_pause_does_not_pause_again(self):
+        h = Harness(self, gated=True)
+        agents = self.start(h)
+        agents[1].release(WAIT)
+        agents[0].release(SPAWN)
+        h.wait_state("paused", pause_reason="approval")
+        self.assertTrue(h.submit("resume").ok)                             # 承認せずに再開した
+        h.wait_state("holding", tick=0)
+
     def test_remaining_time_is_computed_when_state_is_read(self):
         h = Harness(self, gated=True)
         h.start(max_ticks=10, operators=("agent_approval", "agent"), approval={"timeout_s": 10})

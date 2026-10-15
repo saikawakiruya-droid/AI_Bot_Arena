@@ -11,7 +11,8 @@
   MAX_SPEED_REPLY_WAIT_S 秒だけ待つ(届けばすぐ進む)。待たないと試合スレッドがエージェントの
   スレッドより先に進み、応答がすべて遅延の待機になるため。テスト用時計の時刻は進めない。
 - 承認の提案が届くと自動で一時停止(理由は承認)し、選択で承認待ちが無くなれば元の再生状態に戻す。
-  利用者が明示的に一時停止した場合は戻さない(4.2, 4.5)。
+  利用者が明示的に一時停止した場合は戻さない(4.2, 4.5)。一時停止中に届いた提案は、その後に再生を
+  再開したとき(承認待ちが残っていれば)に承認待ちとして自動一時停止する。
 - 試合が終わると(打ち切りを含む)一度だけ Store で保存し、保存先か失敗の理由を system ログと
   画面用の状態に載せる(9.5, 9.6)。試合スレッドの予期しない例外は「内部エラー」として記録し、
   試合を打ち切って保存を試みる(サーバーは落とさない)。
@@ -103,6 +104,7 @@ class MatchRunner:
         self._pause_reason = None
         self._reply_wait = None         # (tick, 壁時計の期限): リアルタイム+最速で応答を待つ判断点
         self._resume_to = None          # 承認で自動一時停止したときの元の再生状態
+        self._approval_deferred = False  # 一時停止中に提案が届き、再開時に承認待ちで止める
         self._saved = None
         self._save_error = None
         self._speed = DEFAULT_SPEED
@@ -211,6 +213,11 @@ class MatchRunner:
         s = self._session
         if s is None or self._state not in _ACTIVE:
             return None
+        if self._approval_deferred:
+            self._approval_deferred = False
+            if self._pending_approvals(s):
+                self._auto_pause([True])
+                return None
         now = self._clock.now()
         if s.finished():
             self._complete()
@@ -280,11 +287,16 @@ class MatchRunner:
         self._dirty = True
 
     def _auto_pause(self, events):
-        """承認の提案で自動一時停止する(4.2)。一時停止中なら何もしない(利用者の一時停止を保つ)。"""
-        if events and self._state in _ACTIVE:
+        """承認の提案で自動一時停止する(4.2)。一時停止中なら止め方を変えず(利用者の一時停止を保つ)、
+        再開したときに承認待ちで止まるよう覚えておく。"""
+        if not events:
+            return
+        if self._state in _ACTIVE:
             previous = self._state
             self._pause("approval")
             self._resume_to = previous
+        elif self._state == "paused" and self._pause_reason != "approval":
+            self._approval_deferred = True
 
     def _pending_approvals(self, s):
         return any(a is not None for a in s.coordinator.approvals(self._clock.now()))
@@ -296,6 +308,7 @@ class MatchRunner:
         self._holding = False
         self._pause_reason = None
         self._resume_to = None
+        self._approval_deferred = False
         self._dirty = True
         try:
             s.finish()
@@ -391,6 +404,7 @@ class MatchRunner:
         self._match_id, self._session = match_id, session
         self._state, self._holding, self._pause_reason = "paused", False, None
         self._resume_to, self._saved, self._save_error = None, None, None
+        self._approval_deferred = False
         self._speed = config.speed
         self._rebase()
         self._on_new_match(match_id, log)
