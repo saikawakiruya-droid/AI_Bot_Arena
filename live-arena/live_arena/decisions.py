@@ -7,6 +7,10 @@
   遅れた応答は実行せずに遅延とともにログに残して捨てる。送信は陣営ごとに同時に1件まで。
 - エージェントの例外は error_wait(日本語の理由つき)。
 - 操作者の変更は未確定の判断から、判断モードの変更は次の判断点から適用する。
+- 承認(agent_approval): 提案を承認待ちにし、承認・差し替え・待機への変更、または期限切れ
+  (設定どおり提案どおり/待機)で確定する。期限が無く pause_on_proposal なら自動一時停止を要求する
+  (期限つきは試合を止めずに期限まで待つ: 4.3)。リアルタイムでは応答が届いた時点で承認待ちになり、
+  判断点で未決なら確定まで保持する。エージェントの例外は承認を求めずに待機。
 - 未配達の指示メモは、その陣営のエージェントに次に渡す観測に operator_notes として付け、
   その観測への応答を実行した判断の notes_delivered に残す。
 """
@@ -28,6 +32,7 @@ TicketState = Literal["waiting_agent", "waiting_human", "waiting_approval", "rea
 WAIT = {"action": "wait"}
 _WHAT = {"waiting_agent": "agent", "waiting_human": "human", "waiting_approval": "approval"}
 AGENT_OPERATORS = ("agent", "agent_approval")
+APPROVAL_CHOICES = ("approve", "replace", "wait")
 
 
 @dataclass
@@ -85,6 +90,16 @@ class _Request:
 
 
 @dataclass
+class _Proposal:
+    """承認待ちの提案。"""
+    request: _Request
+    proposal: object
+    latency_ms: int
+    deadline: Optional[float]            # None=期限なし
+    decision: Optional[tuple] = None     # リアルタイムで判断点の前に決まった (action, decided_by)
+
+
+@dataclass
 class _Ticket:
     decision_id: str
     player: int
@@ -93,6 +108,7 @@ class _Ticket:
     tick: int
     state: str
     request_id: Optional[str] = None     # 同期: 応答を待っている依頼
+    proposal: Optional[_Proposal] = None # waiting_approval の提案
     record: Optional[DecisionRecord] = None
 
 
@@ -116,13 +132,18 @@ class DecisionCoordinator:
         self._tickets = {}               # player -> _Ticket(開いている判断点)
         self._outstanding = {s.player: {} for s in self.sides}   # player -> {request_id: _Request}
         self._ready = {s.player: None for s in self.sides}       # リアルタイム: 間に合った応答 (req, reply)
+        self._proposals = {s.player: [] for s in self.sides}     # リアルタイム: 判断点の前に届いた提案
         self._tick = 0
         self._observations = {}
 
     # ---- 判断点を開く ----
 
     def open(self, tick, observations, now):
-        """各陣営の判断を開く。開いた判断を take する前に呼ぶと RuntimeError。"""
+        """各陣営の判断を開く。開いた判断を take する前に呼ぶと RuntimeError。
+
+        自動一時停止の要求(ApprovalEvent)のリストを返す(リアルタイムで、エージェントの操作者として
+        届いていた応答が、承認つきに変わった操作者の承認待ちになったとき)。
+        """
         if self._tickets:
             raise RuntimeError("前の判断点の判断をまだ取り出していません")
         self._tick = tick
@@ -142,6 +163,7 @@ class DecisionCoordinator:
 
     def _open_sync(self, side, t, observation, now):
         self._ready[side.player] = None
+        self._proposals[side.player].clear()
         if self._use_reservation(side, t):
             return
         if side.operator == "human":
@@ -156,11 +178,17 @@ class DecisionCoordinator:
         for req in outstanding.values():   # 前の判断点までの依頼は、ここで期限切れ
             req.late = True
         ready, self._ready[p] = self._ready[p], None
+        proposals = self._proposals[p]
+        first = proposals.pop(0) if proposals else None
         if not self._use_reservation(side, t):
             if side.operator == "human":
                 self._finish(t, WAIT, "no_input_wait")
+            elif first is not None:
+                self._from_proposal(t, first)
             elif ready is not None:
-                self._from_reply(t, *ready)
+                event = self._from_reply(t, *ready, now)
+                if event is not None:
+                    events.append(event)
             else:
                 late = next(iter(outstanding.values()), None)
                 self._finish(t, WAIT, "late_wait", obs_tick=late.obs_tick if late else t.tick)
@@ -202,9 +230,12 @@ class DecisionCoordinator:
         t = self._tickets.get(p)
         if req is not None and t is not None and t.state == "waiting_agent" and t.request_id == reply.request_id:
             self._log_reply(reply)
-            return self._from_reply(t, req, reply)
+            return self._from_reply(t, req, reply, now)
         if req is not None and req.mode == "realtime" and not req.late:
             self._log_reply(reply)
+            if reply.error is None and self._side(p).operator == "agent_approval":
+                self._proposals[p].append(self._new_proposal(req, reply, now))   # 届いた時点で承認待ち
+                return self._event(p, reply.request_id)
             self._ready[p] = (req, reply)
             return None
         self._log_agent(p, reply.request_id,
@@ -213,14 +244,114 @@ class DecisionCoordinator:
                         {"type": "late_reply", "latency_ms": reply.latency_ms})
         return None
 
-    def _from_reply(self, t, req, reply):
-        if reply.error is not None:
+    def _from_reply(self, t, req, reply, now):
+        if reply.error is not None:   # 例外は承認を求めずに待機
             self._finish(t, WAIT, "error_wait", obs_tick=req.obs_tick, latency=reply.latency_ms,
                          error=error_text(reply.error), notes=req.notes)
             return None
+        if t.operator == "agent_approval":
+            t.proposal = self._new_proposal(req, reply, now)
+            t.state = "waiting_approval"
+            return self._event(t.player, t.decision_id)
         self._finish(t, reply.action, "agent", proposal=reply.action, obs_tick=req.obs_tick,
                      latency=reply.latency_ms, notes=req.notes)
         return None
+
+    # ---- 承認 ----
+
+    def _new_proposal(self, req, reply, now):
+        timeout = self.approval.timeout_s
+        return _Proposal(request=req, proposal=reply.action, latency_ms=reply.latency_ms,
+                         deadline=None if timeout is None else now + timeout)
+
+    def _event(self, player, decision_id):
+        if self.approval.pause_on_proposal and self.approval.timeout_s is None:
+            return ApprovalEvent(player=player, decision_id=decision_id)
+        return None
+
+    def _from_proposal(self, t, prop):
+        if prop.decision is not None:
+            self._finish_proposal(t, prop, *prop.decision)
+        elif t.operator == "agent":
+            self._finish_proposal(t, prop, prop.proposal, "agent")
+        else:
+            t.proposal = prop
+            t.state = "waiting_approval"
+
+    def _finish_proposal(self, t, prop, action, decided_by):
+        self._finish(t, action, decided_by, proposal=prop.proposal, obs_tick=prop.request.obs_tick,
+                     latency=prop.latency_ms, notes=prop.request.notes)
+
+    def _pending_proposal(self, player):
+        """陣営の承認待ちの提案: (開いている判断, 提案)。判断点の前の提案なら判断は None。"""
+        t = self._tickets.get(player)
+        if t is not None and t.state == "waiting_approval":
+            return t, t.proposal
+        if self._side(player).operator == "agent_approval":
+            for q in self._proposals[player]:
+                if q.decision is None:
+                    return None, q
+        return None, None
+
+    def _settle(self, t, prop, action, decided_by):
+        if t is not None:
+            self._finish_proposal(t, prop, action, decided_by)
+        else:
+            prop.decision = (dict(action) if isinstance(action, dict) else action, decided_by)
+
+    def on_approval(self, player, choice, action, now):
+        """承認・差し替え・待機への変更。承認待ちが無ければ NoPendingApproval、不正な選択・行動は ValueError。"""
+        t, prop = self._pending_proposal(player)
+        if prop is None:
+            raise NoPendingApproval(f"{side_name(player)}に承認待ちの提案がありません")
+        if choice == "approve":
+            decision = (prop.proposal, "approved")
+        elif choice == "replace":
+            errs = validate_action(action, self.game) if action is not None else ["行動がありません"]
+            if errs:
+                raise ValueError(f"差し替える行動の形式が正しくありません: {'; '.join(errs)}")
+            decision = (action, "replaced")
+        elif choice == "wait":
+            decision = (WAIT, "changed_to_wait")
+        else:
+            raise ValueError(f"承認の選択「{choice}」はありません。選べる値: {', '.join(APPROVAL_CHOICES)}")
+        self._settle(t, prop, *decision)
+
+    def on_tick(self, now):
+        """承認の期限切れを処理する(4.4)。期限切れで確定した陣営のリストを返す。"""
+        expired = []
+        for side in self.sides:
+            t, prop = self._pending_proposal(side.player)
+            while prop is not None and prop.deadline is not None and prop.deadline <= now:
+                if self.approval.on_timeout == "execute":
+                    self._settle(t, prop, prop.proposal, "timeout_executed")
+                else:
+                    self._settle(t, prop, WAIT, "timeout_wait")
+                expired.append(side.player)
+                t, prop = self._pending_proposal(side.player)
+        return expired
+
+    def next_deadline(self):
+        """最も近い承認期限(無ければ None)。"""
+        deadlines = []
+        for side in self.sides:
+            _, prop = self._pending_proposal(side.player)
+            if prop is not None and prop.deadline is not None:
+                deadlines.append(prop.deadline)
+        return min(deadlines, default=None)
+
+    def approvals(self, now):
+        """画面表示用: 陣営ごとの承認待ち {"decision_id", "proposal", "remaining_s"}(無ければ None)。"""
+        out = []
+        for side in self.sides:
+            t, prop = self._pending_proposal(side.player)
+            if prop is None:
+                out.append(None)
+                continue
+            out.append({"decision_id": t.decision_id if t is not None else prop.request.request_id,
+                        "proposal": prop.proposal,
+                        "remaining_s": None if prop.deadline is None else max(0.0, prop.deadline - now)})
+        return out
 
     def _log_reply(self, reply):
         p = reply.player
@@ -259,10 +390,13 @@ class DecisionCoordinator:
         t.operator = operator
         if operator == "human":
             t.request_id = None
+            t.proposal = None
             if t.mode == "sync":
                 t.state = "waiting_human"
             else:
                 self._finish(t, WAIT, "no_input_wait")
+        elif t.state == "waiting_approval" and operator == "agent":
+            self._finish_proposal(t, t.proposal, t.proposal.proposal, "agent")
         elif t.state == "waiting_human":
             t.request_id = self._send(side, t.decision_id, t.tick, self._observations[t.player])
             t.state = "waiting_agent"
@@ -286,8 +420,14 @@ class DecisionCoordinator:
 
     def waiting_for(self):
         """画面表示用: 未確定の判断が何を待っているか [{"player", "what"}]。"""
-        return [{"player": p, "what": _WHAT[t.state]} for p, t in sorted(self._tickets.items())
-                if t.state != "ready"]
+        out = []
+        for side in sorted(self.sides, key=lambda s: s.player):
+            t = self._tickets.get(side.player)
+            if t is not None and t.state != "ready":
+                out.append({"player": side.player, "what": _WHAT[t.state]})
+            elif self._pending_proposal(side.player)[1] is not None:
+                out.append({"player": side.player, "what": "approval"})
+        return out
 
     # ---- 内部 ----
 
@@ -306,3 +446,4 @@ class DecisionCoordinator:
             notes_delivered=list(notes))
         t.state = "ready"
         t.request_id = None
+        t.proposal = None
