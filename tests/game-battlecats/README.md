@@ -24,5 +24,6 @@ python -m unittest discover -s tests/game-battlecats -p "test_*.py"
 | ファイル | 対象 |
 |---|---|
 | `test_rules.py` | ルールの値(ユニット性能・経済・レーン・乱数の幅・シナリオ)とカタログ |
+| `test_combat.py` | 1tick の戦闘(移動・追い越し禁止・射程・最も近い敵・同時解決・撃破・基地攻撃・ダメージの揺らぎと乱数の消費) |
 
-以降のタスクで足すファイル(設計の File Structure Plan): `test_combat.py`・`test_actions.py`・`test_observation_state.py`・`test_metrics.py`・`test_match.py`・`test_parity.py`・`test_determinism.py`・`test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。
+以降のタスクで足すファイル(設計の File Structure Plan): `test_actions.py`・`test_observation_state.py`・`test_metrics.py`・`test_match.py`・`test_parity.py`・`test_determinism.py`・`test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。
