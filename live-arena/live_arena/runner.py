@@ -129,9 +129,19 @@ class MatchRunner:
         return pending.result
 
     def snapshot(self) -> dict:
-        """最新の画面用の状態(試合スレッドが作ったもの。書き換えないこと)。"""
+        """最新の画面用の状態(試合スレッドが作ったもの。書き換えないこと)。
+
+        承認待ちの残り時間(approvals[].remaining_s)は、作った時点ではなく読んだ時点の時計で計算し直す。
+        """
         with self._lock:
-            return self._snapshot
+            snap = self._snapshot
+        approvals = snap.get("approvals")
+        if not approvals or all(a is None or a.get("deadline") is None for a in approvals):
+            return snap
+        now = self._clock.now()
+        fresh = [a if a is None or a.get("deadline") is None
+                 else dict(a, remaining_s=max(0.0, a["deadline"] - now)) for a in approvals]
+        return dict(snap, approvals=fresh)
 
     def close(self):
         """試合スレッドを止める(進行中の試合のエージェントの呼び出しも閉じる)。"""
