@@ -11,9 +11,11 @@
   MAX_SPEED_REPLY_WAIT_S 秒だけ待つ(届けばすぐ進む)。待たないと試合スレッドがエージェントの
   スレッドより先に進み、応答がすべて遅延の待機になるため。テスト用時計の時刻は進めない。
 - 承認の提案が届くと自動で一時停止(理由は承認)し、選択で承認待ちが無くなれば元の再生状態に戻す。
-  利用者が明示的に一時停止した場合は戻さない(4.2, 4.5)。
+  利用者が明示的に一時停止した場合は戻さない(4.2, 4.5)。一時停止中に届いた提案は、その後に再生を
+  再開したとき(承認待ちが残っていれば)に承認待ちとして自動一時停止する。
 - 試合が終わると(打ち切りを含む)一度だけ Store で保存し、保存先か失敗の理由を system ログと
-  画面用の状態に載せる(9.5, 9.6)。試合スレッドの予期しない例外は「内部エラー」として記録し、
+  画面用の状態に載せる(9.5, 9.6)。保存先と理由の表示はプロジェクトからの相対パス(プロジェクトの外なら
+  名前だけ)にし、ローカルの絶対パスを出さない。試合スレッドの予期しない例外は「内部エラー」として記録し、
   試合を打ち切って保存を試みる(サーバーは落とさない)。
 - 依存の向き: runner は broker を import しない(on_new_match / on_state で渡される)。
 """
@@ -21,6 +23,7 @@ import datetime
 import queue
 import threading
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
@@ -29,10 +32,11 @@ from .decisions import NoPendingApproval
 from .games import get_live_game
 from .logbook import LogBook
 from .session import ArenaSession, NoReservation
-from .store import save_match
+from .store import display_path, save_match
 
 RUN_STATES = ("idle", "paused", "running", "stepping", "to_decision", "holding", "finished")
 _ACTIVE = ("running", "stepping", "to_decision")
+PROJECT_ROOT = Path(__file__).resolve().parents[2]   # 保存先の表示の基準(リポジトリの直下)
 MAX_SPEED_REPLY_WAIT_S = 0.2   # リアルタイム+最速で、1つの判断点の前に応答を待つ壁時計の上限
 
 
@@ -78,16 +82,18 @@ _CLOSE = object()
 class MatchRunner:
     def __init__(self, clock, on_new_match: Callable[[int, LogBook], None], on_state: Callable[[dict], None],
                  out_dir, make_agents: Optional[Callable[[MatchConfig], list]] = None,
-                 now_label: Optional[Callable[[], str]] = None):
+                 now_label: Optional[Callable[[], str]] = None, project_root=None):
         """on_new_match / on_state は SseBroker の attach / publish_state を渡す。
 
         make_agents を与えると、試合ごとに設定のエージェントの代わりに make_agents(config) の
         2体を使う(テスト用)。now_label は保存先のフォルダ名の先頭(既定は現在の日時)。
+        project_root は保存先の表示の基準(既定はリポジトリの直下)。
         """
         self._clock = clock
         self._on_new_match = on_new_match
         self._on_state = on_state
         self._out_dir = out_dir
+        self._project_root = project_root if project_root is not None else PROJECT_ROOT
         self._make_agents = make_agents
         self._now_label = now_label or (lambda: datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
         self._inbox = queue.Queue()
@@ -103,6 +109,7 @@ class MatchRunner:
         self._pause_reason = None
         self._reply_wait = None         # (tick, 壁時計の期限): リアルタイム+最速で応答を待つ判断点
         self._resume_to = None          # 承認で自動一時停止したときの元の再生状態
+        self._approval_deferred = False  # 一時停止中に提案が届き、再開時に承認待ちで止める
         self._saved = None
         self._save_error = None
         self._speed = DEFAULT_SPEED
@@ -211,6 +218,11 @@ class MatchRunner:
         s = self._session
         if s is None or self._state not in _ACTIVE:
             return None
+        if self._approval_deferred:
+            self._approval_deferred = False
+            if self._pending_approvals(s):
+                self._auto_pause([True])
+                return None
         now = self._clock.now()
         if s.finished():
             self._complete()
@@ -280,11 +292,16 @@ class MatchRunner:
         self._dirty = True
 
     def _auto_pause(self, events):
-        """承認の提案で自動一時停止する(4.2)。一時停止中なら何もしない(利用者の一時停止を保つ)。"""
-        if events and self._state in _ACTIVE:
+        """承認の提案で自動一時停止する(4.2)。一時停止中なら止め方を変えず(利用者の一時停止を保つ)、
+        再開したときに承認待ちで止まるよう覚えておく。"""
+        if not events:
+            return
+        if self._state in _ACTIVE:
             previous = self._state
             self._pause("approval")
             self._resume_to = previous
+        elif self._state == "paused" and self._pause_reason != "approval":
+            self._approval_deferred = True
 
     def _pending_approvals(self, s):
         return any(a is not None for a in s.coordinator.approvals(self._clock.now()))
@@ -296,6 +313,7 @@ class MatchRunner:
         self._holding = False
         self._pause_reason = None
         self._resume_to = None
+        self._approval_deferred = False
         self._dirty = True
         try:
             s.finish()
@@ -309,7 +327,7 @@ class MatchRunner:
         try:
             paths = save_match(self._out_dir, s.export(), self._now_label())
         except OSError as e:
-            self._save_failed(s, f"保存先に書き込めませんでした({type(e).__name__}: {e})")
+            self._save_failed(s, f"保存先に書き込めませんでした({self._os_error_text(e)})")
             return
         except ValueError as e:
             self._save_failed(s, f"リプレイが契約に合わないため保存しませんでした({e})")
@@ -317,10 +335,22 @@ class MatchRunner:
         except Exception as e:
             self._save_failed(s, f"保存中に予期しないエラーが起きました({type(e).__name__}: {e})")
             return
-        self._saved = str(paths.folder)
-        s.log.append("system", s.tick, None, f"試合ログとリプレイを保存しました: {paths.folder}", None,
-                     {"type": "saved", "folder": str(paths.folder), "log": str(paths.log),
-                      "replay": str(paths.replay)})
+        folder = self._shown(paths.folder)
+        self._saved = folder
+        s.log.append("system", s.tick, None, f"試合ログとリプレイを保存しました: {folder}", None,
+                     {"type": "saved", "folder": folder, "log": self._shown(paths.log),
+                      "replay": self._shown(paths.replay)})
+
+    def _shown(self, path):
+        return display_path(path, self._project_root)
+
+    def _os_error_text(self, e):
+        """OSError の理由(ファイル名は表示用にして、ローカルの絶対パスを出さない)。"""
+        if e.strerror and e.filename is not None:
+            return f"{type(e).__name__}: {e.strerror}: {self._shown(e.filename)}"
+        if e.strerror:
+            return f"{type(e).__name__}: {e.strerror}"
+        return f"{type(e).__name__}: {e}"
 
     def _save_failed(self, s, reason):
         self._save_error = reason
@@ -391,6 +421,7 @@ class MatchRunner:
         self._match_id, self._session = match_id, session
         self._state, self._holding, self._pause_reason = "paused", False, None
         self._resume_to, self._saved, self._save_error = None, None, None
+        self._approval_deferred = False
         self._speed = config.speed
         self._rebase()
         self._on_new_match(match_id, log)
