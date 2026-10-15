@@ -10,9 +10,10 @@ import queue
 import shutil
 import subprocess
 import threading
+import time
 from typing import Any, Callable, Optional
 
-from ..settings import SandboxSettings
+from ..settings import ABSOLUTE_LIMITS, SandboxSettings
 from .protocol import (LABEL_KEY, STDERR_TAIL_BYTES, CommandRunner, CompletedCommand, ContainerExited,
                        ContainerSpec, DockerState, DockerStatus, ReceiveResult)
 
@@ -24,6 +25,11 @@ INSTALL_URL = "https://www.docker.com/products/docker-desktop/"
 CHECK_COMMAND = "python runner/run.py check"
 REMOVE_TIMEOUT_S = 15.0         # docker rm -f / docker ps の制限時間
 EXIT_WAIT_S = 5.0               # close 後にプロセスの終了を待つ時間
+STARTED_LABEL = f"{LABEL_KEY}.started"   # 起動の時刻(UNIX 秒)のラベル
+# 実行の開始時の掃除で「動作中でも残骸」とみなす古さ。どの実行の最大の長さ(実行時間の絶対の上限 +
+# 起動 + 1試合の考える時間)よりも長いので、同時に動いている別の実行のコンテナは消さない。
+STALE_RUNNING_AGE_S = (ABSOLUTE_LIMITS["max_wall_seconds"] + ABSOLUTE_LIMITS["startup_timeout_s"]
+                       + ABSOLUTE_LIMITS["match_think_budget_s"] + 3600)
 MAX_PENDING_LINES = 64          # 受け取ったまま読まれていない行の上限(超えたら出力の氾濫として止める)
 HARNESS_PATH = pathlib.Path(__file__).resolve().parents[1] / "harness" / "bot_host.py"
 
@@ -87,6 +93,7 @@ def build_run_args(spec: ContainerSpec, harness_source: str) -> list[str]:
         "docker", "run", "--rm", "-i",
         "--name", spec.name,
         "--label", f"{LABEL_KEY}={spec.label}",
+        "--label", f"{STARTED_LABEL}={int(spec.created_at)}",
         "--network", "none",
         "--read-only",
         "--tmpfs", f"/tmp:rw,noexec,nosuid,size={s.tmpfs_size}",
@@ -250,8 +257,9 @@ class DockerBackend:
 
     def __init__(self, settings: Optional[SandboxSettings] = None,
                  runner: Optional[CommandRunner] = None, harness_source: Optional[str] = None,
-                 popen: Callable[..., Any] = subprocess.Popen) -> None:
+                 popen: Callable[..., Any] = subprocess.Popen, clock: Callable[[], float] = time.time) -> None:
         self.settings = settings or SandboxSettings()
+        self._clock = clock
         self.runner: CommandRunner = runner or SubprocessCommandRunner()
         self._harness_source = harness_source
         self._popen = popen
@@ -268,12 +276,19 @@ class DockerBackend:
         return sess
 
     def cleanup_stale(self, label: Optional[str] = None) -> int:
-        """ラベルつきの残骸を docker rm -f で削除し、削除した数を返す。Docker が無ければ何もしない。"""
+        """ラベルつきの残骸を docker rm -f で削除し、削除した数を返す。Docker が無ければ何もしない。
+
+        - label を指定: その実行(自分)のコンテナをすべて消す(実行の終わり)
+        - label を省略(実行の開始時): 同時に動いている別の実行のコンテナを消さないよう、終了済み(exited / dead)
+          のものと、開始時刻のラベルが STALE_RUNNING_AGE_S より古いもの(どの実行の最大の長さも超える)だけを消す
+        """
         if self.runner.which("docker") is None:
             return 0
-        selector = LABEL_KEY if label is None else f"{LABEL_KEY}={label}"
-        ps = self.runner.run(["docker", "ps", "-aq", "--filter", f"label={selector}"], REMOVE_TIMEOUT_S)
-        ids = ps.stdout.split() if ps.ok else []
+        if label is not None:
+            ps = self.runner.run(["docker", "ps", "-aq", "--filter", f"label={LABEL_KEY}={label}"], REMOVE_TIMEOUT_S)
+            ids = ps.stdout.split() if ps.ok else []
+        else:
+            ids = self._stale_ids()
         if not ids:
             return 0
         rm = self.runner.run(["docker", "rm", "-f", *ids], REMOVE_TIMEOUT_S)
@@ -282,3 +297,29 @@ class DockerBackend:
             return 0
         logger.info("残ったコンテナを %d 個削除しました。", len(ids))
         return len(ids)
+
+    def _stale_ids(self) -> list[str]:
+        fmt = "{{.ID}}\t{{.State}}\t{{.Label \"" + STARTED_LABEL + "\"}}"
+        ps = self.runner.run(["docker", "ps", "-a", "--filter", f"label={LABEL_KEY}", "--format", fmt],
+                             REMOVE_TIMEOUT_S)
+        if not ps.ok:
+            return []
+        now = self._clock()
+        ids = []
+        for line in ps.stdout.splitlines():
+            parts = line.strip().split("\t")
+            if not parts or not parts[0]:
+                continue
+            cid = parts[0]
+            state = parts[1].strip().lower() if len(parts) > 1 else ""
+            started = parts[2].strip() if len(parts) > 2 else ""
+            if state in ("exited", "dead"):
+                ids.append(cid)
+                continue
+            try:
+                age = now - float(started)
+            except ValueError:
+                continue   # 開始時刻が分からない動作中・起動中のものは残す
+            if age > STALE_RUNNING_AGE_S:
+                ids.append(cid)
+        return ids

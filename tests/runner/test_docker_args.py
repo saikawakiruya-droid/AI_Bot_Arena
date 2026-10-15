@@ -9,7 +9,8 @@ import unittest
 
 import helpers  # noqa: F401  (sys.path の設定)
 
-from arena_runner.sandbox.docker_backend import DockerBackend, DockerSession, build_run_args
+from arena_runner.sandbox.docker_backend import (STALE_RUNNING_AGE_S, STARTED_LABEL, DockerBackend, DockerSession,
+                                                 build_run_args)
 from arena_runner.sandbox.protocol import (LABEL_KEY, ContainerExited, ContainerSession,
                                            ContainerSpec)
 from arena_runner.settings import SandboxSettings
@@ -215,14 +216,44 @@ class BackendTests(unittest.TestCase):
         with self.assertRaises(ContainerExited):
             backend.start(_spec())
 
-    def test_cleanup_stale_removes_labelled_containers(self):
+    def test_run_args_carry_start_time_label(self):
+        spec = ContainerSpec.new("run-abc", SandboxSettings(), created_at=1700000000.7)
+        args = build_run_args(spec, "x")
+        pairs = list(zip(args, args[1:]))
+        self.assertIn(("--label", f"{STARTED_LABEL}=1700000000"), pairs)
+
+    def test_cleanup_without_label_keeps_live_containers_of_other_runs(self):
+        """実行の開始時の掃除は、終了済みのものと、どの実行にもありえないほど古いものだけを消す。"""
+        now = 1_000_000.0
         runner = FakeCommandRunner(which={"docker": "/usr/bin/docker"})
-        runner.on(["docker", "ps"], stdout="abc123\ndef456\n")
+        rows = [
+            ("aaa", "exited", "999990"),                       # 終了済み → 消す
+            ("bbb", "dead", "999990"),                         # 壊れた → 消す
+            ("ccc", "running", "999000"),                      # 別の実行で動作中(新しい)→ 残す
+            ("ddd", "created", "999995"),                      # 別の実行が起動中 → 残す
+            ("eee", "running", str(int(now - STALE_RUNNING_AGE_S - 1))),  # 上限より古い → 消す
+            ("fff", "running", ""),                            # 開始時刻の無い動作中 → 残す
+        ]
+        runner.on(["docker", "ps"], stdout="".join("\t".join(r) + "\n" for r in rows))
         runner.on(["docker", "rm"])
-        backend = DockerBackend(runner=runner)
-        self.assertEqual(backend.cleanup_stale(), 2)
-        self.assertEqual(runner.calls[0][0], ["docker", "ps", "-aq", "--filter", f"label={LABEL_KEY}"])
-        self.assertEqual(runner.calls[1][0], ["docker", "rm", "-f", "abc123", "def456"])
+        backend = DockerBackend(runner=runner, clock=lambda: now)
+        self.assertEqual(backend.cleanup_stale(), 3)
+        ps_args = runner.calls[0][0]
+        self.assertEqual(ps_args[:5], ["docker", "ps", "-a", "--filter", f"label={LABEL_KEY}"])
+        self.assertEqual(runner.calls[1][0], ["docker", "rm", "-f", "aaa", "bbb", "eee"])
+
+    def test_cleanup_without_label_nothing_stale(self):
+        runner = FakeCommandRunner(which={"docker": "/usr/bin/docker"})
+        runner.on(["docker", "ps"], stdout="\t".join(("ccc", "running", "999000")) + "\n")
+        backend = DockerBackend(runner=runner, clock=lambda: 1_000_000.0)
+        self.assertEqual(backend.cleanup_stale(), 0)
+        self.assertEqual(len(runner.calls), 1)
+
+    def test_stale_age_exceeds_longest_possible_run(self):
+        from arena_runner.settings import ABSOLUTE_LIMITS
+        longest = (ABSOLUTE_LIMITS["max_wall_seconds"] + ABSOLUTE_LIMITS["startup_timeout_s"]
+                   + ABSOLUTE_LIMITS["match_think_budget_s"])
+        self.assertGreater(STALE_RUNNING_AGE_S, longest)
 
     def test_cleanup_stale_by_label_and_nothing_left(self):
         runner = FakeCommandRunner(which={"docker": "/usr/bin/docker"})

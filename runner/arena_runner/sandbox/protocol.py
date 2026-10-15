@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import time
 import uuid
 from dataclasses import dataclass
 from enum import Enum
@@ -46,11 +47,13 @@ class ContainerSpec:
     label: str                  # 片付け用のラベル値(実行ごとの ID)
     name: str                   # "arena-runner-<uuid>"
     settings: SandboxSettings
+    created_at: float = 0.0     # 起動の時刻(UNIX 秒)。残骸の掃除で古さを判断するラベルに使う
 
     @classmethod
-    def new(cls, label: str, settings: SandboxSettings) -> "ContainerSpec":
-        """新しいコンテナの名前(arena-runner-<uuid>)をつけた起動の設定。"""
-        return cls(label=label, name=f"{LABEL_KEY}-{uuid.uuid4().hex}", settings=settings)
+    def new(cls, label: str, settings: SandboxSettings, created_at: Optional[float] = None) -> "ContainerSpec":
+        """新しいコンテナの名前(arena-runner-<uuid>)と起動の時刻をつけた起動の設定。"""
+        return cls(label=label, name=f"{LABEL_KEY}-{uuid.uuid4().hex}", settings=settings,
+                   created_at=time.time() if created_at is None else created_at)
 
 
 @dataclass(frozen=True)
