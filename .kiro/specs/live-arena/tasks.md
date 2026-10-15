@@ -149,12 +149,12 @@
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_cli.py"` が成功し、`python live-arena/live.py --port 0` で起動してブラウザで画面が開ける
   - _Requirements: 11.2, 11.3, 11.4_
 
-- [ ] 10. 結合の確認
-- [ ] 10.1 HTTP と配信を通した観戦・介入の通しテストを作る
+- [x] 10. 結合の確認
+- [x] 10.1 HTTP と配信を通した観戦・介入の通しテストを作る
   - 空きポートで起動し、試合の開始 → 次の判断点まで → 予約 → 最速で再開 → 終了までを両ゲームで行い、判断の記録の後に同じ判断 ID のイベントが届く、行動に由来しないイベントは判断 ID が無い、最後に受け取った番号での再接続で欠けも重複もない、保存された試合ログとリプレイが条件を満たすことを確かめる
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_e2e.py"` が成功する
   - _Requirements: 1.6, 2.6, 5.4, 7.1, 7.3, 7.5, 7.7, 9.1, 9.2, 12.4_
-- [ ] 10.2 承認フロー・リアルタイムの遅延・性能の通しテストを作る
+- [x] 10.2 承認フロー・リアルタイムの遅延・性能の通しテストを作る
   - エージェント+承認で提案時に一時停止(承認)→ 差し替えが実行され「差し替え」と記録される、リアルタイムモードで遅いテスト用エージェントの応答が待機・遅延として記録される、最速で basic シナリオ1試合(配信の接続1本あり)が 2 秒以内に終わる
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_e2e_flow.py"` が成功し、続けて `python -m unittest discover -s tests/live-arena -p "test_*.py"` と各モック・契約・play-console のテスト一式(`-s tests/game-battlecats_mock`、`-s tests/game-clash_mock`、`-s tests/arena-interface`、`-s tests/agent-loop_mock`、`-s tests/play-console`)がすべて成功する
   - _Requirements: 3.3, 3.4, 3.5, 4.2, 4.4, 9.3, 12.2_
