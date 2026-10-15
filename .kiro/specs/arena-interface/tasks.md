@@ -72,8 +72,8 @@
   - _Depends: 2.2, 3.2, 3.3, 3.4, 4.1, 4.2_
   - _Requirements: 1.1, 1.2, 2.4, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 4.5, 5.6, 9.5, 10.1, 10.2, 10.3, 10.4, 10.7, 11.1, 11.2, 11.3_
 
-- [ ] 6. 既存の利用者との互換の確認
-- [ ] 6.1 全ノードのテストとサンプル再生成で、既存のデータと利用者が壊れていないことを確かめる
+- [x] 6. 既存の利用者との互換の確認
+- [x] 6.1 全ノードのテストとサンプル再生成で、既存のデータと利用者が壊れていないことを確かめる
   - 契約のテスト全件と、次の各ノードのテストをリポジトリのルートで実行する: `python -m unittest discover -s tests/arena-interface -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"`、`python -m unittest discover -s tests/game-clash_mock -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/minecraft-world_mock -p "test_*.py"`、`python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/live-arena -p "test_*.py"`
   - `python tests/tools/make_samples.py` でサンプルを作り直し、既存のリプレイ・観測のサンプルに差分が無いことを確かめる(`git diff --exit-code arena-interface/samples`)
   - 失敗した場合は、契約の補強側を直す(他ノードは直さない)。補強を緩める場合は該当の要件の受け入れ範囲の範囲内で行う

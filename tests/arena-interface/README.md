@@ -23,6 +23,8 @@ python -m unittest discover -s tests/arena-interface -p "test_*.py"
 
 補強前(spec `arena-interface` の着手時点)の全件: **23 件成功**(`test_validate.py`・`test_extensions.py`)。補強後もこの 23 件は変更せず、成功し続けることを確かめる。
 
+補強後(タスク 6.1 の時点)の全件: **78 件成功**。他ノードのテスト一式(`game-battlecats_mock`・`game-clash_mock`・`agent-loop_mock`・`minecraft-world_mock`・`play-console`・`live-arena`)も成功し、`python tests/tools/make_samples.py` で作り直した観測・リプレイのサンプルに差分が無いことを確かめた。
+
 ## 各テストファイルの役割
 
 | ファイル | 確かめること |
@@ -36,3 +38,4 @@ python -m unittest discover -s tests/arena-interface -p "test_*.py"
 | `test_samples.py` | 追加サンプル(`actions_<game>.json`・`rule_bot_clash.json`)の適合。行動サンプルがそのゲームの全行動を含み、クラクラ型のルールボットが `build`・`train`・`deploy`・`wait` と元の文 `source` を持つ |
 | `test_http_client.py` | HTTP `/decide` の約束: loopback・ポート0のテスト用サーバーへ観測が JSON で `POST /decide` に届き行動が返る、loopback 以外は接続前に拒否(明示の許可で作成可)、4xx・5xx は状態コードつきのエラー、上限サイズ 65536 バイト、既定タイムアウト 2 秒。外部ネットワークに接続しない |
 | `test_contract_doc.py` | 契約文書 `arena-interface/CONTRACT.md` と検証の定義の食い違い(定数カタログの全値・イベントの種類と必須項目・現行の版・上限サイズ・既知の追加項目名が `...` の識別子として載っていること) |
+| `test_public_api.py` | 既存の公開名(検証関数・定数・リプレイの組み立てと読み書き・HTTPクライアントとそのエラー・上限サイズ・現行の版 `0.1`)が補強前と同じ名前・引数で import できること |
