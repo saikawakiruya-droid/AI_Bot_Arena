@@ -4,6 +4,7 @@
 - drive(): Match を手で回す(モックのテストと同じ試合ループ)
 - fingerprint(): 試合結果の指紋(イベント・状態・サマリー・行動の SHA-256)
 - RecordingBot: decide の呼び出し(観測)を記録し、決めた行動を返すボット
+- run_arena(): Arena を直接回す(判断点で両陣営の方針を適用 → step、最後に close)
 """
 import copy
 import hashlib
@@ -54,3 +55,14 @@ class RecordingBot:
     def decide(self, obs):
         self.calls.append(copy.deepcopy(obs))
         return self.policy(obs) if self.policy is not None else dict(WAIT)
+
+
+def run_arena(a, policies):
+    """Arena を直接回す。policies は観測 → 行動の関数2つ。終了時に close して サマリーを返す。"""
+    while not a.finished():
+        if a.tick % a.sc.interval == 0:
+            obs = [a.observe(0), a.observe(1)]
+            for p in (0, 1):
+                a.act(p, policies[p](obs[p]))
+        a.step()
+    return a.close(a.end_reason())

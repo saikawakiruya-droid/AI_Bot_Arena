@@ -9,6 +9,10 @@ import helpers  # noqa: F401  sys.path の設定
 from arena_interface.validate import END_REASONS, validate_summary_metrics  # noqa: E402
 from battlecats_engine import rules  # noqa: E402
 from battlecats_engine.metrics import MetricsRecorder  # noqa: E402
+from battlecats_engine.arena import Arena  # noqa: E402
+from battlecats_engine.combat import UnitState  # noqa: E402
+from arena_interface.validate import validate_summary  # noqa: E402
+import dataclasses  # noqa: E402
 
 KINDS = tuple(rules.UNITS)
 
@@ -100,6 +104,111 @@ class TestExtras(unittest.TestCase):
         self.assertEqual(y["unit_stats"][0]["swordsman"]["spawned"], 1)
         self.assertEqual(y["invalid_reasons"][1]["insufficient_money"], 2)
 
+
+
+def spawner(kinds):
+    """資金の許す限り kinds を順に召喚しようとする方針(クールタイム中・資金不足も出す)。"""
+    state = {"i": 0}
+
+    def policy(obs):
+        k = kinds[state["i"] % len(kinds)]
+        state["i"] += 1
+        return {"action": "spawn", "unit": k}
+    return policy
+
+
+def wait(obs):
+    return {"action": "wait"}
+
+
+def make(**kw):
+    return Arena(dataclasses.replace(rules.SCENARIOS["basic"], **kw))
+
+
+class TestArenaSummary(unittest.TestCase):
+    """Arena のサマリー: 勝敗・終わり方・イベントとの一致・契約の検証(要件 2.6〜2.9, 6.3〜6.5)。"""
+
+    def full(self, seed=1):
+        a = make(seed=seed, max_ticks=600, base_hp=400, start_money=300)
+        summ = helpers.run_arena(a, [spawner(["swordsman", "archer", "shield"]), spawner(["shield", "swordsman"])])
+        return a, summ
+
+    def test_summary_passes_contract_with_metrics(self):
+        a, summ = self.full()
+        self.assertEqual(validate_summary(summ), [])
+        self.assertEqual(validate_summary_metrics(summ), [])
+        for k in ("schema_version", "game", "winner", "ticks", "seed", "base_hp", "money", "action_count",
+                  "invalid_actions", "invalid_action_rate", "damage_dealt", "end_reason", "unit_stats"):
+            self.assertIn(k, summ)
+        self.assertEqual(summ["ticks"], a.tick)
+        self.assertEqual(summ["action_count"], len(a.actions))
+        self.assertEqual(summ["invalid_actions"], sum(not x["valid"] for x in a.actions))
+
+    def test_totals_match_events(self):
+        for seed in (1, 2, 3):
+            a, summ = self.full(seed)
+            ev = a.events
+            for p in (0, 1):
+                base = sum(e["damage"] for e in ev if e["event"] == "base_hit" and e["player"] == p)
+                unit = sum(e["damage"] for e in ev if e["event"] == "hit" and e["player"] == p)
+                self.assertEqual(summ["base_damage_dealt"][p], base)
+                self.assertEqual(summ["unit_damage_dealt"][p], unit)
+                self.assertEqual(summ["damage_dealt"][p], base + unit)
+                self.assertEqual(summ["units_lost"][p], sum(e["event"] == "death" and e["player"] == p for e in ev))
+                self.assertEqual(summ["units_spawned"][p], sum(e["event"] == "spawn" and e["player"] == p for e in ev))
+                self.assertEqual(summ["kills"][p], sum(e["event"] == "death" and e["player"] != p for e in ev))
+                reasons = {}
+                for e in ev:
+                    if e["event"] == "invalid_action" and e["player"] == p:
+                        reasons[e["reason"]] = reasons.get(e["reason"], 0) + 1
+                self.assertEqual(summ["invalid_reasons"][p], reasons)
+                spent = sum(rules.UNITS[e["unit"]].cost for e in ev if e["event"] == "spawn" and e["player"] == p)
+                self.assertEqual(summ["money_spent"][p], spent)
+            self.assertTrue(any(e["event"] == "death" for e in ev), seed)
+
+    def test_base_destroyed_other_side_wins(self):
+        a, summ = self.full()
+        self.assertEqual(summ["end_reason"], "base_destroyed")
+        loser = 0 if a.base_hp[0] <= 0 else 1
+        self.assertEqual(summ["winner"], 1 - loser)
+        self.assertEqual(min(summ["base_hp"]), 0)
+        end = a.events[-1]
+        self.assertEqual((end["event"], end["winner"], end["ticks"], end["end_reason"]),
+                         ("match_end", summ["winner"], a.tick, "base_destroyed"))
+
+    def test_both_bases_fall_same_tick_is_draw(self):
+        a = make(base_hp=1)
+        a.units += [UnitState(id=1, owner=0, type="swordsman", position=rules.LANE_LENGTH - 1, hp=100),
+                    UnitState(id=2, owner=1, type="swordsman", position=1, hp=100)]
+        a.next_id = 3
+        a.step()
+        self.assertTrue(a.finished())
+        self.assertEqual(a.end_reason(), "base_destroyed")
+        summ = a.close(a.end_reason())
+        self.assertEqual((summ["winner"], summ["base_hp"], summ["end_reason"]), (None, [0, 0], "base_destroyed"))
+
+    def test_max_ticks_higher_base_hp_wins_or_draw(self):
+        a = make(max_ticks=3)
+        a.base_hp[1] -= 5
+        summ = helpers.run_arena(a, [wait, wait])
+        self.assertEqual((summ["winner"], summ["ticks"], summ["end_reason"]), (0, 3, "max_ticks"))
+        b = make(max_ticks=3)
+        summ = helpers.run_arena(b, [wait, wait])
+        self.assertEqual((summ["winner"], summ["end_reason"]), (None, "max_ticks"))
+
+    def test_close_records_extra_and_end_reason(self):
+        a = make()
+        summ = a.close("stopped", stopped_by=1)
+        self.assertEqual(summ["end_reason"], "stopped")
+        self.assertEqual((a.events[-1]["stopped_by"], a.events[-1]["end_reason"]), (1, "stopped"))
+        self.assertEqual(a.events[-1]["base_hp"], [1000, 1000])
+
+    def test_money_earned_matches_income(self):
+        a = make(max_ticks=50, start_money=0)
+        summ = helpers.run_arena(a, [wait, wait])
+        self.assertEqual(summ["money_earned"], [10 * rules.START_INCOME] * 2)
+        self.assertEqual(summ["money"], [10 * rules.START_INCOME] * 2)
+        self.assertEqual(summ["resource_efficiency"], [0.0, 0.0])
 
 if __name__ == "__main__":
     unittest.main()

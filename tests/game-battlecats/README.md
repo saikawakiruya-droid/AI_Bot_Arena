@@ -16,6 +16,7 @@ python -m unittest discover -s tests/game-battlecats -p "test_*.py"
 - `drive(match, bots)`: 判断点ごとに両陣営を観測 → 陣営0,1 の順に適用 → 1tick 進める、を試合の終わりまで手で回す
 - `fingerprint(result)`: イベント・状態・サマリー・行動の SHA-256(決定性の比較用)
 - `RecordingBot(policy=None)`: `decide` に渡された観測を `calls` に記録するボット(既定は待機)
+- `run_arena(arena, policies)`: `Arena` を直接回す(判断点で両陣営の方針を適用 → `step`、最後に `close` してサマリーを返す)
 
 製品コードはモックを import しない。テストは比較・相手のために import してよい。
 
@@ -24,9 +25,9 @@ python -m unittest discover -s tests/game-battlecats -p "test_*.py"
 | ファイル | 対象 |
 |---|---|
 | `test_rules.py` | ルールの値(ユニット性能・経済・レーン・乱数の幅・シナリオ)とカタログ |
-| `test_combat.py` | 1tick の戦闘(移動・追い越し禁止・射程・最も近い敵・同時解決・撃破・基地攻撃・ダメージの揺らぎと乱数の消費) |
-| `test_metrics.py` | サマリーの追加指標(与ダメージ・資金・資源効率・召喚/失った/撃破の数・理由別の件数・種類ごとの戦績・終わり方)と契約の検証 |
+| `test_combat.py` | 1tick の戦闘(移動・追い越し禁止・射程・最も近い敵・同時解決・撃破・基地攻撃・ダメージの揺らぎと乱数の消費)と、`Arena.step` による戦闘の記録のイベント化(攻撃者・対象のID、由来) |
+| `test_metrics.py` | サマリーの追加指標(与ダメージ・資金・資源効率・召喚/失った/撃破の数・理由別の件数・種類ごとの戦績・終わり方)と契約の検証、`Arena` のサマリー(勝敗・引き分け・終わり方・イベントの合計との一致) |
 | `test_actions.py` | 行動の判定(召喚の費用・位置・クールタイム、資金不足・ユニット数の上限・収入の上限・形式の誤りの理由、収入の加算と資金の上限、由来) |
-| `test_observation_state.py` | 観測(契約の検証・`spawn_cooldowns`・両陣営が同じ時点)と状態の記録 |
+| `test_observation_state.py` | 観測(契約の検証・`spawn_cooldowns`・両陣営が同じ時点)と状態の記録(開始・間隔ごと・終了の並び) |
 
 以降のタスクで足すファイル(設計の File Structure Plan): `test_metrics.py`・`test_match.py`・`test_parity.py`・`test_determinism.py`・`test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。

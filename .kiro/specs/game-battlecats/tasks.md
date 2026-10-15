@@ -50,7 +50,7 @@
   - _Boundary: Arena_
   - _Depends: 1.1, 1.2_
 
-- [ ] 2.4 tick の進行・状態ログ・勝敗・サマリーをつなぐ
+- [x] 2.4 tick の進行・状態ログ・勝敗・サマリーをつなぐ
   - 1tick の処理(収入 → クールタイム → 戦闘 → 撃破 → 移動)で、戦闘の記録を契約のイベント(攻撃・基地への攻撃・撃破に攻撃者と対象のID、由来オンなら攻撃者の生成元の行動番号)と指標に変換する
   - テストを先に書く: 基地HPが0以下で終了し相手が勝つ、両基地が同じ tick に0以下なら引き分け、最大tickでは基地HPの多い方が勝ち同じなら引き分け、終わり方がサマリーに残る、状態ログが開始・間隔ごと・終了に並び各記録が契約の検証を通る(資金・収入・基地HP・全ユニット)、サマリーの与ダメージ・撃破数がイベントの合計と一致し、必須項目と追加指標が契約の検証を通る
   - 完了条件: `python -m unittest discover -s tests/game-battlecats -p "test_observation_state.py"` と `python -m unittest discover -s tests/game-battlecats -p "test_metrics.py"` と `python -m unittest discover -s tests/game-battlecats -p "test_combat.py"` が成功する

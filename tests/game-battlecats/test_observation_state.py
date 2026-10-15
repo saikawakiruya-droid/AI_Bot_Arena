@@ -102,5 +102,34 @@ class TestSnapshot(unittest.TestCase):
         self.assertNotEqual(a.money[0], -1)
 
 
+
+class TestStateLog(unittest.TestCase):
+    """状態ログが開始・間隔ごと・終了に並び、各記録が契約の検証を通る(要件 5.3, 5.4)。"""
+
+    def run_to_end(self, **kw):
+        import helpers as h
+        a = arena(**kw)
+        spawn = {"action": "spawn", "unit": "swordsman"}
+        h.run_arena(a, [lambda o: spawn, lambda o: {"action": "spawn", "unit": "shield"}])
+        return a
+
+    def test_ticks_start_interval_and_end(self):
+        a = self.run_to_end(max_ticks=45)
+        self.assertEqual([s["tick"] for s in a.states], [0, 10, 20, 30, 40, 45])
+
+    def test_end_on_interval_not_duplicated(self):
+        a = self.run_to_end(max_ticks=40)
+        self.assertEqual([s["tick"] for s in a.states], [0, 10, 20, 30, 40])
+
+    def test_every_record_passes_contract_and_has_income(self):
+        a = self.run_to_end(max_ticks=200, base_hp=300)
+        self.assertTrue(any(s["units"] for s in a.states))
+        for st in a.states:
+            self.assertEqual(validate_state(st), [])
+            self.assertEqual(set(st), {"tick", "money", "base_hp", "income", "units"})
+            self.assertEqual([u["id"] for u in st["units"]], sorted(u["id"] for u in st["units"]))
+        last = a.states[-1]
+        self.assertEqual((last["tick"], last["base_hp"], last["money"]), (a.tick, a.base_hp, a.money))
+
 if __name__ == "__main__":
     unittest.main()

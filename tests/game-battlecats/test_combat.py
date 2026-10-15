@@ -310,5 +310,76 @@ class TestDamageAndRandom(unittest.TestCase):
             recs[0].damage = 5
 
 
+
+def step_arena(provenance=False):
+    """向かい合う剣士2体(ID1: 陣営0、ID2: 陣営1)と、基地の前の弓兵(ID3: 陣営0)を置いた Arena。"""
+    import dataclasses
+    from battlecats_engine.arena import Arena
+    a = Arena(dataclasses.replace(rules.SCENARIOS["basic"], base_hp=1000), provenance=provenance)
+    a.units += [UnitState(id=1, owner=0, type="swordsman", position=50, hp=1, origin=4),
+                UnitState(id=2, owner=1, type="swordsman", position=51, hp=U["swordsman"].hp, origin=5),
+                UnitState(id=3, owner=0, type="archer", position=L - 1, hp=U["archer"].hp, origin=6)]
+    a.next_id = 4
+    return a
+
+
+class TestArenaStep(unittest.TestCase):
+    """Arena.step が戦闘の記録を契約のイベントに変換する(要件 6.1, 6.2、設計 Arena のイベント表)。"""
+
+    def test_events_carry_attacker_and_target_ids(self):
+        from arena_interface.validate import validate_event
+        a = step_arena()
+        a.step()
+        evs = {(e["event"], e.get("id")): e for e in a.events}
+        hit = evs[("hit", 2)]
+        self.assertEqual({k: hit[k] for k in ("tick", "player", "target_player", "unit", "target", "target_id")},
+                         {"tick": 1, "player": 1, "target_player": 0, "unit": "swordsman", "target": "swordsman",
+                          "target_id": 1})
+        self.assertEqual(hit["damage"], 1)  # 実ダメージは残りHPまで
+        base = evs[("base_hit", 3)]
+        self.assertEqual((base["player"], base["target_player"], base["hp"]), (0, 1, a.base_hp[1]))
+        self.assertEqual(base["damage"], 1000 - a.base_hp[1])
+        death = evs[("death", 1)]
+        self.assertEqual((death["player"], death["unit"], death["killer_id"]), (0, "swordsman", 2))
+        self.assertEqual([u.id for u in a.units], [2, 3])
+        for e in a.events:
+            self.assertEqual(validate_event(e), [], e)
+            self.assertNotIn("cause", e)
+
+    def test_record_order_is_attacks_then_deaths(self):
+        a = step_arena()
+        a.step()
+        names = [e["event"] for e in a.events]
+        self.assertEqual(names[-1], "death")
+        self.assertLess(max(i for i, n in enumerate(names) if n in ("hit", "base_hit")), names.index("death"))
+
+    def test_provenance_links_to_attacker_origin(self):
+        a = step_arena(provenance=True)
+        a.step()
+        by = {(e["event"], e.get("id")): e["cause"] for e in a.events}
+        self.assertEqual(by[("hit", 2)], {"action_seq": 5, "unit_id": 2})
+        self.assertEqual(by[("base_hit", 3)], {"action_seq": 6, "unit_id": 3})
+        self.assertEqual(by[("death", 1)], {"action_seq": 5, "unit_id": 2})  # 撃破者の由来
+
+    def test_attack_wait_counts_down_at_tick_start(self):
+        a = step_arena()
+        a.units = [a.units[2]]  # 弓兵だけ
+        hits = []
+        for _ in range(2 * U["archer"].attack_interval):
+            n = len(a.events)
+            a.step()
+            hits.append(any(e["event"] == "base_hit" for e in a.events[n:]))
+        k = U["archer"].attack_interval
+        self.assertEqual(hits, ([True] + [False] * (k - 1)) * 2)
+
+    def test_same_seed_same_events(self):
+        runs = []
+        for _ in range(2):
+            a = step_arena()
+            for _ in range(20):
+                a.step()
+            runs.append((a.events, a.base_hp, a.rng.getstate()))
+        self.assertEqual(runs[0], runs[1])
+
 if __name__ == "__main__":
     unittest.main()
