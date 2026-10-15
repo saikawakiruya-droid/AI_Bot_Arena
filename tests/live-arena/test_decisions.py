@@ -389,6 +389,24 @@ class ChangeTests(unittest.TestCase):
         recs = h.c.take()
         self.assertEqual([(r.mode, r.decided_by) for r in recs], [("realtime", "late_wait")] * 2)
 
+    def test_realtime_to_sync_discards_in_flight_reply(self):
+        h = Harness(self, operators=("agent", "human"), mode="realtime")
+        h.open(0)                                        # 依頼 t0p0 は送信中
+        h.c.take()
+        h.c.set_mode("sync")
+        h.open(5)                                        # 同期: 新しい依頼 t5p0(t0p0 は期限切れ)
+        h.c.on_human_action(1, WAIT, 0.0)
+        self.assertIsNone(h.reply(0, SPAWN))             # t0p0 への応答は遅れた応答として捨てる
+        self.assertEqual(len(h.agent_logs("late_reply")), 1)
+        self.assertFalse(h.c.resolved())
+        h.reply(0, ARCHER)                               # t5p0 への応答で確定
+        r0, _ = h.c.take()
+        self.assertEqual((r0.decided_by, r0.action, r0.obs_tick), ("agent", ARCHER, 5))
+        h.c.set_mode("realtime")
+        h.open(10)                                       # 古い応答が後で実行されない
+        r0, _ = h.c.take()
+        self.assertEqual(r0.decided_by, "late_wait")
+
     def test_human_involved_set(self):
         self.assertEqual(HUMAN_INVOLVED, {"human", "approved", "replaced", "changed_to_wait"})
 

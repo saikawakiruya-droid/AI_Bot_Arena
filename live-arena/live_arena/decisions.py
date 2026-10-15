@@ -23,7 +23,7 @@ from typing import Literal, Optional
 from arena_interface.http_client import AgentHttpError
 from arena_interface.validate import validate_action
 
-from .texts import side_name
+from .texts import DECIDED_BY_TEXT, side_name
 
 DecidedBy = Literal["agent", "human", "approved", "replaced", "changed_to_wait",
                     "timeout_executed", "timeout_wait", "late_wait", "error_wait", "no_input_wait"]
@@ -162,6 +162,8 @@ class DecisionCoordinator:
         return events
 
     def _open_sync(self, side, t, observation, now):
+        for req in self._outstanding[side.player].values():   # 前の判断点までの依頼は、ここで期限切れ
+            req.late = True
         self._ready[side.player] = None
         self._proposals[side.player].clear()
         if self._use_reservation(side, t):
@@ -180,8 +182,11 @@ class DecisionCoordinator:
         ready, self._ready[p] = self._ready[p], None
         proposals = self._proposals[p]
         first = proposals.pop(0) if proposals else None
-        if not self._use_reservation(side, t):
+        if self._use_reservation(side, t):
+            self._log_discarded(p, first, f"{side_name(p)}の予約を優先したため")
+        else:
             if side.operator == "human":
+                self._log_discarded(p, first, f"{side_name(p)}の操作者が人間のため")
                 self._finish(t, WAIT, "no_input_wait")
             elif first is not None:
                 self._from_proposal(t, first)
@@ -194,6 +199,16 @@ class DecisionCoordinator:
                 self._finish(t, WAIT, "late_wait", obs_tick=late.obs_tick if late else t.tick)
         if side.operator in AGENT_OPERATORS and not outstanding:
             self._send(side, t.decision_id, t.tick, observation)
+
+    def _log_discarded(self, player, prop, why):
+        """人間が判断点の前に決めた提案を使わずに捨てるとき、その旨をログに残す。"""
+        if prop is None or prop.decision is None:
+            return
+        _, decided_by = prop.decision
+        req = prop.request
+        self._log_agent(player, req.request_id,
+                        f"{why}、tick {req.obs_tick} の観測への提案(決定済み: {DECIDED_BY_TEXT.get(decided_by, decided_by)})を破棄",
+                        {"type": "discarded_proposal", "decided_by": decided_by})
 
     def _use_reservation(self, side, t):
         if side.reservation is None:
