@@ -29,5 +29,6 @@ python -m unittest discover -s tests/game-battlecats -p "test_*.py"
 | `test_metrics.py` | サマリーの追加指標(与ダメージ・資金・資源効率・召喚/失った/撃破の数・理由別の件数・種類ごとの戦績・終わり方)と契約の検証、`Arena` のサマリー(勝敗・引き分け・終わり方・イベントの合計との一致) |
 | `test_actions.py` | 行動の判定(召喚の費用・位置・クールタイム、資金不足・ユニット数の上限・収入の上限・形式の誤りの理由、収入の加算と資金の上限、由来) |
 | `test_observation_state.py` | 観測(契約の検証・`spawn_cooldowns`・両陣営が同じ時点)と状態の記録(開始・間隔ごと・終了の並び) |
+| `test_match.py` | 段階実行の試合・対戦関数(手回しとの一致・判断点・誤用の拒否・フックの呼び順・投了と外部からの打ち切り・冪等な終了・ボットの例外・行動結果・由来・リプレイ) |
 
-以降のタスクで足すファイル(設計の File Structure Plan): `test_metrics.py`・`test_match.py`・`test_parity.py`・`test_determinism.py`・`test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。
+以降のタスクで足すファイル(設計の File Structure Plan): `test_parity.py`・`test_determinism.py`・`test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。
