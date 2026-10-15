@@ -47,6 +47,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 
 にゃんこ型は、モック(`mock`、既定)と本物のエンジン(`real`、`battlecats_engine`)を選べる。クラクラ型はモックだけ。
 
+- 選べるエンジンとエンジンごとのゲーム定義(シナリオ・方針・既定の相手)は play-console のもの(`play_console.games` の `ENGINES`・`get_game(name, engine)`)をそのまま使う。live-arena はエンジンごとの `Match` を組にするだけ
 - 試合の設定(`POST /api/match` の config)の `engine` で指定する。省略(または `null`)はモックで、これまでの設定・結果は変わらない。
 - 本物のエンジンの方針は、モックと同じ名前(`threshold`・`random`・`spawn`・`wait`)に既定のボット(`rush`・`tank`・`eco`・`counter`・`rule_sample`)を足したもの。既定の相手は `counter`。既定のボットはモックでは選べない。
 - 無いエンジン名(クラクラ型の `real` など)は、試合を始めずに日本語の理由と選べる値を返す(400)。

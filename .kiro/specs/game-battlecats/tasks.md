@@ -136,7 +136,7 @@
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_engine_select.py"` が成功し、続けて `python -m unittest discover -s tests/live-arena -p "test_*.py"` がすべて成功する
   - _Requirements: 13.2, 13.3, 13.4, 13.5_
 
-- [ ] 6. 全体の回帰確認とノードの README の更新
+- [x] 6. 全体の回帰確認とノードの README の更新
   - `game-battlecats/README.md` を、本物のエンジン・ボット・変換コマンド・エンジンの選択・サマリー指標(与ダメージの意味がモックと異なること)・調整後のルールの値で更新する
   - 完了条件: `python -m unittest discover -s tests/game-battlecats -p "test_*.py"`、`python -m unittest discover -s tests/arena-interface -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"`、`python -m unittest discover -s tests/game-clash_mock -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/live-arena -p "test_*.py"` がすべて成功する
   - _Requirements: 6.6, 12.4, 13.1, 13.3_
@@ -145,3 +145,4 @@
 ## Implementation Notes
 - 1.2: 正式化した契約の版の方針(列挙値の追加は MINOR を上げる)に従い、`SCHEMA_VERSION` を `0.2` にした(設計の「0.1 のまま」より方針を優先)。サマリーの追加指標は `0.2` 以降のサマリーでだけ検証し、`0.1` 以前のサマリーでは従来どおり未知の項目として無視する。モックの指紋・期待サマリーのテストは記録時の版 `0.1` に揃えて比べる。エンジンのサマリーは `arena_interface.SCHEMA_VERSION`(`0.2`)を使えば追加指標が検証される。
 - 4.2: バランスはルールの値だけで調整した(既定ボットの閾値は初期値のまま)。レーンの長さ 100 → 40(長いと前線が中央で釣り合い、同じボット同士・待機に近い相手で両基地が満タンのまま最大tickの引き分けになる)、剣士の攻撃力 15 → 12、盾兵の攻撃力 8 → 12。レーン短縮で `test_match.py` の由来テストの試合(基地HP 200)が撃破の前に終わるようになったため、その試合の基地HPを 300 に上げた(検証の内容は不変)。
+- 5.1/5.2 の統合: 並行で作った live-arena の本物のにゃんこ型の定義(方針・既定の相手)をやめ、play-console の `ENGINES`・`get_game(name, engine)` をそのまま使うようにした(live-arena はエンジンごとの `Match` を組にするだけ)。`tests/live-arena/test_engine_select.py` で同一の定義であることを確かめる。
