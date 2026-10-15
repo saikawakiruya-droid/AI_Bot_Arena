@@ -140,13 +140,13 @@
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_cli_run.py"` が成功する
   - _Requirements: 1.4, 12.1, 12.2, 12.3_
 
-- [ ] 9. 結合の検証
+- [x] 9. 結合の検証
 - [x] 9.1 Docker の無い環境での一連の流れを検証する
   - テストを先に書く: Docker の判定を「未導入」にした窓口(偽のコマンド実行部品)で、AI生成スクリプトの評価が1試合も実行されずに日本語のエラーになる(実際の PC の Docker の有無に結果が左右されない)。偽のコンテナ部品を差し込んだ窓口で、登録 → 評価 → 採用 → 改良版の登録 → 再評価の流れが両ゲームで通り、組み込みボットだけの総当たりが Docker の状態にかかわらず成功する
   - runner のテスト一式を流し、Docker の実地テスト以外がすべて実行されることを確かめる
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_e2e.py"` と `python -m unittest discover -s tests/runner -p "test_*.py"` が成功する
   - _Requirements: 1.3, 1.4, 4.4, 9.3, 10.3, 11.1, 13.3, 13.4_
-- [ ] 9.2 Docker の実地テストを用意する(Docker が無ければ自動スキップ)
+- [x] 9.2 Docker の実地テストを用意する(Docker が無ければ自動スキップ)
   - テストを先に書く: Docker が使えないときは理由つきでスキップされる。使えるときは、ネットワーク接続の失敗、一時領域以外への書き込みの失敗、管理者でない利用者での実行、メモリの上限を超えても試合が最後まで進む、判断の制限時間超過が待機になる、試合後にラベルつきのコンテナが残らない、を実際のコンテナで確かめる
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_docker_live.py"` が成功する(この PC ではスキップの表示。Docker Desktop の導入と `docker pull python:3.12-slim` の後に、スキップなしで成功することを確かめる)
   - _Requirements: 2.1, 2.2, 2.3, 2.4, 2.6, 2.7, 3.2, 3.4, 13.4_
