@@ -2,7 +2,8 @@
 
 全ノード(ゲームエンジン、エージェント、表示、対戦実行基盤、人間用コンソール、観戦サーバー)が共有するデータ形式の定義。各ノードは、この文書の形式だけを介してやり取りし、他ノードの内部に依存しない。
 
-- 現行の版: `schema_version` = `0.1`(`arena_interface.SCHEMA_VERSION`)
+- 現行の版: `schema_version` = `0.2`(`arena_interface.SCHEMA_VERSION`)。`0.0`・`0.1` のデータも受け入れる
+- 版の履歴: `0.1` 正式化 / `0.2` 無効理由 `spawn_cooldown` と終わり方 `END_REASONS` の列挙値を追加(あわせて省略可能な `spawn_cooldowns`・サマリーの追加指標を追加。→ 12.)
 - 検証: `arena_interface.validate`(形のみを確かめ、エラー文字列のリストを返す。空なら適合。`assert_valid` で例外にできる)
 - 版の判定: `arena_interface.version`(`parse_version`・`is_compatible`・`check_schema_version`)
 - リプレイの組み立て・読み書き: `arena_interface.replay`(`build_replay`・`read_jsonl`・`write_jsonl`)
@@ -25,8 +26,8 @@
 | 既存の項目の削除・改名・型や意味の変更、省略可能な項目の必須化、列挙値の削除、適合と定めたデータの拒否 | MAJOR を上げる(破壊的な変更。MAJOR を上げる場合に限って許す) | — |
 
 ### 受け入れ規則
-- `header`・`summary`・ルールボット定義の `schema_version` は、MAJOR が現行と同じで、MINOR が現行以下なら受け入れる(現行 `0.1` では `0.0`・`0.1`)
-- 形式違い・MAJOR 違い・MINOR が現行より新しい場合は不適合。理由に受け取った値と対応する範囲を含める(例: `summary: schema_version '0.2' is not supported (supported: 0.0-0.1)`)
+- `header`・`summary`・ルールボット定義の `schema_version` は、MAJOR が現行と同じで、MINOR が現行以下なら受け入れる(現行 `0.2` では `0.0`・`0.1`・`0.2`)
+- 形式違い・MAJOR 違い・MINOR が現行より新しい場合は不適合。理由に受け取った値と対応する範囲を含める(例: `summary: schema_version '0.3' is not supported (supported: 0.0-0.2)`)
 - 読み手は、知らない項目を無視する。検証も契約に定義の無い項目を拒否しない
 
 ## 2. 共通の約束
@@ -45,7 +46,8 @@
 | 建物(`BUILDINGS`) | — | `town_hall`・`tower`・`mine`・`wall` |
 | 建設可能な建物(`BUILDABLE`) | — | `tower`・`mine`・`wall` |
 
-- 無効理由(`INVALID_REASONS`): `unknown_action`・`unknown_unit`・`unknown_building`・`bad_params`・`insufficient_money`・`unit_limit`・`income_cap`・`out_of_bounds`・`occupied`・`max_level`・`no_trained_unit`・`not_found`
+- 無効理由(`INVALID_REASONS`): `unknown_action`・`unknown_unit`・`unknown_building`・`bad_params`・`insufficient_money`・`unit_limit`・`income_cap`・`out_of_bounds`・`occupied`・`max_level`・`no_trained_unit`・`not_found`・`spawn_cooldown`(召喚クールタイム中。`0.2` で追加)
+- 終わり方(`END_REASONS`。サマリーの `end_reason`、`0.2` で追加): `base_destroyed`(基地HPが0)・`max_ticks`(最大tick)・`stopped`(投了)・`aborted`(外部からの打ち切り)
 - ルール変数(`RULE_VARS`): `money`・`income`・`tick`・`my_base_hp`・`enemy_base_hp`・`my_unit_count`・`enemy_count`
 - 比較演算子(`RULE_OPS`): `>=`・`>`・`<=`・`<`・`==`・`!=`
 
@@ -138,7 +140,7 @@
 | `base_hp` | 数値2要素(`battlecats` のみ必須) | 陣営ごとの最終の基地HP |
 | `destruction_pct` | 数値2要素(`clash` のみ必須) | 陣営ごとの破壊率 |
 
-- 資源利用効率やユニットごとの戦績は必須にしない。将来加える場合は省略可能な追加項目として加える
+- 資源利用効率やユニットごとの戦績などの追加指標は必須にしない。省略可能な追加項目として 12. に定める(`0.2` 以降のサマリーで、キーがあるときだけ `validate_summary_metrics` が形を確かめる。`0.1` 以前のサマリーでは従来どおり未知の項目として無視する)
 
 ## 9. リプレイ(1試合 = 1つの JSONL)
 検証: `validate_replay(lines)`(行ごとは `validate_replay_line(line, game)`)。組み立て: `build_replay`。例: `samples/replay_battlecats.jsonl`、`samples/replay_clash.jsonl`
@@ -151,10 +153,10 @@
 - `header` の `game` を以降の行の検証に使う。理由には `line N:` を付ける
 
 ```json
-{"type": "header", "schema_version": "0.1", "game": "clash", "seed": 2, "scenario": "short", "map": {"width": 20, "height": 12}}
+{"type": "header", "schema_version": "0.2", "game": "clash", "seed": 2, "scenario": "short", "map": {"width": 20, "height": 12}}
 {"type": "state", "tick": 0, "money": [200, 200], "base_hp": [300, 300], "units": [], "buildings": []}
 {"type": "event", "tick": 0, "event": "build", "player": 0, "building": "mine", "id": 3, "x": 2, "y": 1}
-{"type": "summary", "schema_version": "0.1", "game": "clash", "winner": null, "ticks": 20, "seed": 2, "destruction_pct": [1, 1], "money": [100, 100], "action_count": 8, "invalid_actions": 0, "invalid_action_rate": 0.0, "damage_dealt": [4, 4]}
+{"type": "summary", "schema_version": "0.2", "game": "clash", "winner": null, "ticks": 20, "seed": 2, "destruction_pct": [1, 1], "money": [100, 100], "action_count": 8, "invalid_actions": 0, "invalid_action_rate": 0.0, "damage_dealt": [4, 4]}
 ```
 
 ## 10. ルールボット定義(任意コードを実行しないボット)
@@ -184,11 +186,17 @@
 - 応答の行動を適用するかどうかは呼び出し側(エンジン・観戦サーバー)が決める。応答の検証には `validate_action` を使える
 
 ## 12. 省略可能な追加項目(版を変えない)
-無いデータの検証結果は変わらない。あるときだけ形を確かめる項目と、検証の対象外の項目がある。読み手は知らない項目を無視する。
+省略可能・後方互換。無いデータの検証結果は変わらない。あるときだけ形を確かめる項目と、検証の対象外の項目がある。読み手は知らない項目を無視する。
 
 | 項目 | 場所 | 型 | 意味 | 検証 |
 |---|---|---|---|---|
 | `cause` | イベント | `{"action_seq": 整数 >= 0 または null, "unit_id"?: 整数, "building_id"?: 整数}` | 由来。`action_seq` は同じ試合の行動の添字(0始まり)、`null` は行動に由来しない。`unit_id`・`building_id` は関係するユニット・建物 | `validate_cause` |
+| `spawn_cooldowns` | 観測(`battlecats`) | `{ユニットの種類(UNITS): 整数 >= 0}` | 自陣の種類ごとの召喚クールタイムの残りtick(0 なら召喚できる) | `validate_spawn_cooldowns` |
+| `base_damage_dealt`・`unit_damage_dealt`・`money_earned`・`money_spent`・`units_spawned`・`units_lost`・`kills` | サマリー | 整数 >= 0 の2要素(`SUMMARY_PAIR_INTS`) | 陣営ごとの基地・ユニットへの与ダメージ、得た・使った資金、召喚・損失・撃破の数 | `validate_summary_metrics`(`0.2` 以降) |
+| `resource_efficiency` | サマリー | 数値 >= 0 の2要素 | 陣営ごとの資源効率(与ダメージ / 使った資金) | `validate_summary_metrics`(`0.2` 以降) |
+| `invalid_reasons` | サマリー | `[辞書, 辞書]`(キーは `INVALID_REASONS`、値は整数 >= 0) | 陣営ごとの無効理由別の件数 | `validate_summary_metrics`(`0.2` 以降) |
+| `unit_stats` | サマリー | `[辞書, 辞書]`(キーは `UNITS`、値は `UNIT_STAT_KEYS` = `spawned`・`lost`・`kills`・`damage_dealt`・`damage_taken` の整数 >= 0) | 陣営ごと・ユニット種類ごとの戦績 | `validate_summary_metrics`(`0.2` 以降) |
+| `end_reason` | サマリー・`match_end` イベント | `END_REASONS` のいずれか | 終わり方 | サマリーは `validate_summary_metrics`(`0.2` 以降)、イベントは対象外 |
 | `operator_notes` | 観測 | `[{"tick": 整数 >= 0, "text": 文字列(1〜1000文字)}]` | 人間の操作者からの指示メモ | `validate_operator_notes` |
 | `aborted` | `match_end` イベント | bool | 試合が中断で終わった | 対象外 |
 | `stopped_by` | `match_end` イベント | `0`/`1` | 中断(投了)を求めた陣営 | 対象外 |
@@ -204,4 +212,4 @@
 - 状態を出す間隔、`match_end` を出す条件
 - HTTP サーバー側の実装(エージェント)と、応答の適用・遅延の扱い(エンジン・観戦サーバー)
 - 観戦サーバー独自のログ形式(`log_version`)
-- サマリーの新しい指標(資源利用効率・ユニットごとの戦績など)は、将来の省略可能な追加項目として扱う
+- サマリーの追加指標(12.)の計算方法(資源効率の丸めなど)

@@ -97,7 +97,7 @@ class MoneyCapTests(unittest.TestCase):
     def test_existing_scenarios_summary_unchanged(self):
         self.assertEqual(set(EXPECTED_SUMMARIES), set(SCENARIOS))
         for name, expected in EXPECTED_SUMMARIES.items():
-            self.assertEqual(run_match(bots(), name).summary, expected, name)
+            self.assertEqual(baseline_summary(run_match(bots(), name).summary), expected, name)
 
     def test_income_never_reduces_money_above_cap(self):
         seen = []
@@ -179,8 +179,14 @@ class CatalogTests(unittest.TestCase):
 
 
 
+def baseline_summary(summary):
+    """記録時(契約 0.1)の版に揃えたサマリー。契約の版の更新(0.2: 列挙値の追加)は試合結果の変化ではない。"""
+    return dict(summary, schema_version="0.1")
+
+
 def fingerprint(r):
-    return hashlib.sha256(json.dumps([r.events, r.states, r.summary, r.actions], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps([r.events, r.states, baseline_summary(r.summary), r.actions],
+                                     sort_keys=True).encode()).hexdigest()
 
 
 # フック追加前のエンジンで記録した、フックなしボット同士の試合(events/states/summary/actions)の指紋

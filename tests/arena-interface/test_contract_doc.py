@@ -18,7 +18,8 @@ DOC = ROOT / "arena-interface" / "CONTRACT.md"
 
 # 既知の省略可能な追加項目(Requirement 9.5)
 EXTENSIONS = ("cause", "action_seq", "unit_id", "building_id", "operator_notes", "aborted", "base_hp",
-              "destruction_pct", "scenario", "map", "name", "source")
+              "destruction_pct", "scenario", "map", "name", "source", "spawn_cooldowns",
+              "resource_efficiency", "invalid_reasons", "unit_stats", "end_reason")
 
 
 def text():
@@ -51,6 +52,9 @@ class ContractDocTests(unittest.TestCase):
         self.assertIdents(v.COMMON_EVENTS, "COMMON_EVENTS")
         self.assertIdents(v.RULE_VARS, "RULE_VARS")
         self.assertIdents(v.RULE_OPS, "RULE_OPS")
+        self.assertIdents(v.END_REASONS, "END_REASONS")
+        self.assertIdents(v.SUMMARY_PAIR_INTS, "SUMMARY_PAIR_INTS")
+        self.assertIdents(v.UNIT_STAT_KEYS, "UNIT_STAT_KEYS")
 
     def test_event_required_fields_on_one_row(self):
         """各イベントの種類と必須項目が、同じ行(表の1行)に揃って載っている。"""

@@ -210,6 +210,21 @@ class DescribeResultTests(unittest.TestCase):
                 text = m.describe_invalid(game, reason, {"action": "wait"}, obs, cat, 0)
                 self.assertIn(m.REASON_TEXT[reason], text, (game, reason))
 
+    def test_spawn_cooldown_sentence(self):
+        # 本物のエンジンの理由(13.6)。観測の spawn_cooldowns から残りtickが分かるときだけ補足する
+        self.assertEqual(m.REASON_TEXT["spawn_cooldown"], "召喚の待ち時間(クールタイム)中です")
+        action = {"action": "spawn", "unit": "archer"}
+        obs = dict(_bc_obs(), spawn_cooldowns={"swordsman": 0, "shield": 0, "archer": 7})
+        text = m.describe_invalid("battlecats", "spawn_cooldown", action, obs, BC_CAT, 150)
+        self.assertEqual(text, "召喚できませんでした: 召喚の待ち時間(クールタイム)中です(あと 7 tick)")
+        for o in (_bc_obs(), dict(_bc_obs(), spawn_cooldowns={"swordsman": 3}),
+                  dict(_bc_obs(), spawn_cooldowns={"archer": 0}), dict(_bc_obs(), spawn_cooldowns={"archer": "7"}),
+                  dict(_bc_obs(), spawn_cooldowns=[7]), None):
+            text = m.describe_invalid("battlecats", "spawn_cooldown", action, o, BC_CAT, 150)
+            self.assertEqual(text, "召喚できませんでした: 召喚の待ち時間(クールタイム)中です", o)
+        text = m.describe_invalid("battlecats", "spawn_cooldown", {"action": "wait"}, obs, BC_CAT, 150)
+        self.assertNotIn("あと", text)
+
     def test_missing_values_fall_back_to_plain_sentence(self):
         # 建物が観測に無い・カタログに値が無いときは値なしの文
         text = m.describe_invalid("clash", "insufficient_money", {"action": "upgrade", "building_id": 77},

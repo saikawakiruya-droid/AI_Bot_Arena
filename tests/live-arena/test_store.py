@@ -7,6 +7,7 @@ import unittest
 
 import helpers
 from helpers import drive_session
+from arena_interface import SCHEMA_VERSION
 from arena_interface.validate import validate_replay
 from live_arena.clock import FakeClock
 from live_arena.config import parse_match_config
@@ -62,7 +63,7 @@ class SaveMatchTest(unittest.TestCase):
                 lines = read(saved.log)
                 head, body, foot = lines[0], lines[1:-1], lines[-1]
                 self.assertEqual((head["type"], head["kind"], head["log_version"], head["schema_version"]),
-                                 ("header", "live_arena_log", 1, "0.1"))
+                                 ("header", "live_arena_log", 1, SCHEMA_VERSION))
                 self.assertEqual((head["game"], head["scenario"], head["seed"]), (game, "short", 7))
                 self.assertEqual(head["config"], export.config.to_dict())
                 self.assertEqual([b["type"] for b in body], ["entry"] * len(export.entries))

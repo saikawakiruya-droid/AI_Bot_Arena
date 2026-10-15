@@ -31,6 +31,7 @@ REASON_TEXT = {
     "max_level": "建物はすでに最大レベルです",
     "no_trained_unit": "訓練済みのユニットがありません",
     "not_found": "指定した建物が見つかりません(自分の建物のIDを指定してください)",
+    "spawn_cooldown": "召喚の待ち時間(クールタイム)中です",
 }
 
 # 無効理由の補足(値が得られたときだけ REASON_TEXT の後ろに足す。str.format の名前つき引数)
@@ -40,6 +41,7 @@ REASON_DETAIL = {
     "income_cap": "(上限 {cap})",
     "out_of_bounds": "(建設できる範囲は x={x0}〜{x1}、y=0〜{ymax}。盤面は 幅{width}×高さ{height})",
     "max_level": "(最大レベル {max_level})",
+    "spawn_cooldown": "(あと {remaining} tick)",
 }
 # 出撃の範囲外(建設範囲は関係ない)で使う、盤面の大きさだけの補足
 BOARD_DETAIL = "(盤面は 幅{width}×高さ{height}、x=0〜{xmax}、y=0〜{ymax})"
@@ -174,6 +176,11 @@ def _reason_detail(game, reason, action, obs, cat, money):
     elif reason == "income_cap":
         cap = _get(cat, "upgrade_income", "cap")
         vals = None if cap is None else {"cap": cap}
+    elif reason == "spawn_cooldown":  # 観測の spawn_cooldowns(省略可能)から残りが分かるときだけ
+        cds = (obs or {}).get("spawn_cooldowns")
+        left = cds.get(action.get("unit")) if isinstance(cds, dict) else None
+        ok = isinstance(left, int) and not isinstance(left, bool) and left > 0
+        vals = {"remaining": left} if ok else None
     elif reason == "max_level":
         mx = _get(cat, "upgrade", "max_level")
         vals = None if mx is None else {"max_level": mx}

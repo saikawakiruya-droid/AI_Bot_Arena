@@ -17,7 +17,7 @@
   - _Requirements: 7.1, 7.2, 7.3_
   - _Boundary: Rules_
 
-- [ ] 1.2 (P) 契約に省略可能な追加(召喚クールタイムの理由・観測の残りtick・サマリーの追加指標)を足し、play-console の文言を追従させる
+- [x] 1.2 (P) 契約に省略可能な追加(召喚クールタイムの理由・観測の残りtick・サマリーの追加指標)を足し、play-console の文言を追従させる
   - テストを先に書く: 無効な理由の語彙に召喚クールタイムがある、観測の残りtick(ユニット種類ごとの0以上の整数)の正常・異常、サマリーの追加指標(陣営ごとの2要素、資源効率の数値、理由別の件数、ユニット種類ごとの戦績、終わり方の語彙)の正常・異常、追加項目が無い観測・サマリー・同梱サンプルの結果が変わらない、スキーマの版が変わらない
   - 契約の README に追加項目と「省略可能・後方互換」を追記する
   - 語彙の追加で play-console の網羅テストが落ちないよう、同じタスクで play-console の無効理由の文(「召喚の待ち時間(クールタイム)中です」)と補足(観測から分かるときの残りtick)、README の理由の説明を足す(契約と文言の明示的な統合タスク)
@@ -141,3 +141,6 @@
   - 完了条件: `python -m unittest discover -s tests/game-battlecats -p "test_*.py"`、`python -m unittest discover -s tests/arena-interface -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"`、`python -m unittest discover -s tests/game-clash_mock -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/live-arena -p "test_*.py"` がすべて成功する
   - _Requirements: 6.6, 12.4, 13.1, 13.3_
   - _Depends: 5.1, 5.2_
+
+## Implementation Notes
+- 1.2: 正式化した契約の版の方針(列挙値の追加は MINOR を上げる)に従い、`SCHEMA_VERSION` を `0.2` にした(設計の「0.1 のまま」より方針を優先)。サマリーの追加指標は `0.2` 以降のサマリーでだけ検証し、`0.1` 以前のサマリーでは従来どおり未知の項目として無視する。モックの指紋・期待サマリーのテストは記録時の版 `0.1` に揃えて比べる。エンジンのサマリーは `arena_interface.SCHEMA_VERSION`(`0.2`)を使えば追加指標が検証される。

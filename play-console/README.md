@@ -172,6 +172,7 @@ python play-console/play.py clash --script my_input.txt --autopilot script --tra
 | `max_level` | 建物はすでに最大レベルです | クラクラ型でレベル 3 の建物を強化 |
 | `no_trained_unit` | 訓練済みのユニットがありません | クラクラ型で訓練済みが0体のユニットを出撃 |
 | `not_found` | 指定した建物が見つかりません(自分の建物のIDを指定してください) | クラクラ型で自分の建物に無いID(相手の建物など)を強化 |
+| `spawn_cooldown` | 召喚の待ち時間(クールタイム)中です(観測から分かるときは残りtickつき) | 本物のにゃんこ型エンジンで、同じ種類を召喚してからクールタイムが過ぎていない |
 | `unknown_action` | 知らない行動です | 行動の名前が契約に無い |
 | `unknown_unit` | 知らないユニットの種類です | ユニットの種類がそのゲームに無い |
 | `unknown_building` | 建てられない建物の種類です | 建物の種類が建設できるものでない |
