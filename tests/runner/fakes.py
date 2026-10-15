@@ -2,6 +2,7 @@
 
 - FakeContainerBackend / FakeContainerSession: テストが応答・遅延・異常終了・大きすぎる応答を決められる。
   起動の設定(started_specs)と閉じた回数(close_count)を記録する。
+- SourceResponder: テストが書いた信頼できるソースを同じプロセスで動かす応答の決め方(コンテナごとに1つ)。
 - FakeClock: 遅延を実際に待たずに進める時計。SandboxedBot の clock に渡して考える時間を決定的にする。
 - FakeCommandRunner: 外部コマンドの実行を記録し、登録した結果を返す。
 """
@@ -66,6 +67,39 @@ def default_responder(msg: Any) -> list[Reply]:
 Responder = Callable[[Any], list]
 
 
+class SourceResponder:
+    """受け渡しプログラムの代わりに、load で受け取ったソースを同じプロセスで動かして応答する。
+
+    テストが書いた信頼できるソースだけに使う(偽のコンテナ用。本体のパッケージには置かない)。
+    `decide` 関数と `Bot` クラスの両方の形に対応する。1つのコンテナ(セッション)ごとに1つ作る。
+    """
+
+    def __init__(self) -> None:
+        self._decide: Optional[Callable[[Any], Any]] = None
+
+    def __call__(self, msg: Any) -> list:
+        if not isinstance(msg, dict):
+            return []
+        if msg.get("type") == "load":
+            ns: dict = {"__name__": "bot"}
+            try:
+                exec(compile(msg["source"], "<bot>", "exec"), ns)
+                if callable(ns.get("decide")):
+                    self._decide = ns["decide"]
+                else:
+                    self._decide = ns["Bot"]().decide
+            except Exception as e:  # 読み込みの失敗は load_error
+                return [reply({"type": "load_error", "error": str(e)[:200]})]
+            return [reply({"type": "ready"})]
+        if msg.get("type") == "decide" and self._decide is not None:
+            try:
+                action = self._decide(msg.get("obs"))
+            except Exception as e:
+                return [reply({"type": "error", "seq": msg.get("seq"), "error": str(e)[:200]})]
+            return [reply({"type": "action", "seq": msg.get("seq"), "action": action})]
+        return []
+
+
 class FakeContainerSession:
     """送られた行ごとに responder が返した応答を順に届ける偽のコンテナ。"""
 
@@ -127,9 +161,11 @@ class FakeContainerBackend:
 
     def __init__(self, status: DockerStatus = AVAILABLE_STATUS, responder: Optional[Responder] = None,
                  clock: Optional[FakeClock] = None, stderr: str = "",
-                 start_error: Optional[BaseException] = None, stale: int = 0) -> None:
+                 start_error: Optional[BaseException] = None, stale: int = 0,
+                 session_responder: Optional[Callable[[ContainerSpec], Responder]] = None) -> None:
         self.status = status
         self.responder = responder
+        self.session_responder = session_responder   # コンテナごとに応答の決め方を作る(SourceResponder など)
         self.clock = clock or FakeClock()
         self.stderr = stderr
         self.start_error = start_error
@@ -147,7 +183,8 @@ class FakeContainerBackend:
         self.started_specs.append(spec)
         if self.start_error is not None:
             raise self.start_error
-        sess = FakeContainerSession(spec, self.responder, self.clock, self.stderr)
+        responder = self.session_responder(spec) if self.session_responder is not None else self.responder
+        sess = FakeContainerSession(spec, responder, self.clock, self.stderr)
         self.sessions.append(sess)
         return sess
 

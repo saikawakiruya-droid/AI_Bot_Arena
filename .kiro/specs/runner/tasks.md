@@ -117,13 +117,13 @@
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_tournament_parallel.py"` が成功する
   - _Requirements: 5.6, 7.3, 11.1_
 
-- [ ] 7. 窓口(改善ループと CLI が使う Python API)
+- [x] 7. 窓口(改善ループと CLI が使う Python API)
 - [x] 7.1 版の登録・一覧・採用を窓口にまとめる
   - テストを先に書く(一時保存先): AI生成スクリプトの登録と重複の扱い、信頼できる組み込みボットの追加登録、版の一覧と採用中の版、採用の判定が出た記録だけを採用でき、それ以外は日本語エラー
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_service_versions.py"` が成功する
   - _Requirements: 10.1, 10.2, 10.3, 10.4_
   - _Depends: 4.1, 5_
-- [ ] 7.2 総当たりと改善前後の評価を窓口にまとめる
+- [x] 7.2 総当たりと改善前後の評価を窓口にまとめる
   - テストを先に書く(偽のコンテナ部品): 改善前を省くと採用中の版を使う、事前検査(Docker・名前・上限)で拒否されたら1試合も実行せず何も保存しない、評価の報告が判定・理由・指標・開発用の試合のリプレイの場所を持ち、未使用条件は集計の数値だけを持つ、未使用条件の利用回数が既定の回数を超えると入れ替えを勧める警告が付く、評価・試合・判定が保存される、実行の前後にラベルつきの残骸の掃除を呼ぶ
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_service_eval.py"` が成功する
   - _Requirements: 1.4, 2.7, 6.4, 6.5, 6.6, 9.1, 9.7_
