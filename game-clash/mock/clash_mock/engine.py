@@ -72,8 +72,11 @@ class MatchResult:
 
 
 class ClashArena:
-    def __init__(self, sc):
+    """provenance が真のとき、各イベントに由来 cause = {"action_seq", "unit_id"?, "building_id"?} を付ける。
+    ユニット・建物は生成元の行動の添字を内部の "origin" に持つ(状態・観測には書き出さない)。"""
+    def __init__(self, sc, provenance=False):
         self.sc, self.tick = sc, 0
+        self.provenance = provenance
         self.money, self.income = [sc.start_money] * 2, [5, 5]
         self.trained = [0, 0]
         self.next_id = 1
@@ -85,14 +88,19 @@ class ClashArena:
             self._add_building(p, "town_hall", x, sc.height // 2, TOWN_HP)
             self.total_hp[p] = TOWN_HP
 
-    def _add_building(self, owner, kind, x, y, hp):
-        b = {"id": self.next_id, "owner": owner, "type": kind, "x": x, "y": y, "hp": hp, "level": 1}
+    def _add_building(self, owner, kind, x, y, hp, origin=None):
+        b = {"id": self.next_id, "owner": owner, "type": kind, "x": x, "y": y, "hp": hp, "level": 1,
+             "origin": origin}
         self.next_id += 1
         self.buildings.append(b)
         return b
 
-    def log(self, kind, **kw):
-        self.events.append({"tick": self.tick, "event": kind, **kw})
+    def log(self, kind, cause=None, **kw):
+        """cause は由来(None は「行動に由来しない」)。provenance のときだけイベントに付ける。"""
+        ev = {"tick": self.tick, "event": kind, **kw}
+        if self.provenance:
+            ev["cause"] = cause if cause is not None else {"action_seq": None}
+        self.events.append(ev)
 
     def _own_half(self, p, x):
         x0, x1 = build_x_range(self.sc.width, p)
@@ -116,6 +124,7 @@ class ClashArena:
         return any(b["x"] == x and b["y"] == y for b in self.buildings)
 
     def act(self, p, action):
+        seq = len(self.actions)  # この行動が actions に入る添字
         errs = validate_action(action, "clash")
         reason = None
         if errs:
@@ -139,11 +148,12 @@ class ClashArena:
                     reason = "insufficient_money"
                 else:
                     self.money[p] -= cost
-                    b = self._add_building(p, action["building"], x, y, BUILD[action["building"]][0])
+                    b = self._add_building(p, action["building"], x, y, BUILD[action["building"]][0], seq)
                     self.total_hp[p] += b["hp"]
                     if b["type"] == "mine":
                         self.income[p] += MINE_INCOME
-                    self.log("build", player=p, building=b["type"], id=b["id"], x=x, y=y)
+                    self.log("build", {"action_seq": seq, "building_id": b["id"]},
+                             player=p, building=b["type"], id=b["id"], x=x, y=y)
             elif name == "upgrade":
                 b = next((b for b in self.buildings if b["id"] == action["building_id"] and b["owner"] == p), None)
                 if b is None:
@@ -157,14 +167,15 @@ class ClashArena:
                     b["level"] += 1
                     b["hp"] += UPGRADE_HP_GAIN
                     self.total_hp[p] += UPGRADE_HP_GAIN
-                    self.log("upgrade", player=p, id=b["id"], level=b["level"])
+                    self.log("upgrade", {"action_seq": seq, "building_id": b["id"]},
+                             player=p, id=b["id"], level=b["level"])
             elif name == "train":
                 if self.money[p] < UNIT[action["unit"]][3]:
                     reason = "insufficient_money"
                 else:
                     self.money[p] -= UNIT[action["unit"]][3]
                     self.trained[p] += 1
-                    self.log("train", player=p, unit=action["unit"])
+                    self.log("train", {"action_seq": seq}, player=p, unit=action["unit"])
             elif name == "deploy":
                 x, y = action["x"], action["y"]
                 if self.trained[p] <= 0:
@@ -174,22 +185,25 @@ class ClashArena:
                 else:
                     self.trained[p] -= 1
                     u = {"id": self.next_id, "owner": p, "type": action["unit"], "x": x, "y": y,
-                         "hp": UNIT[action["unit"]][0]}
+                         "hp": UNIT[action["unit"]][0], "origin": seq}
                     self.next_id += 1
                     self.units.append(u)
-                    self.log("deploy", player=p, unit=u["type"], id=u["id"], x=x, y=y)
+                    self.log("deploy", {"action_seq": seq, "unit_id": u["id"]},
+                             player=p, unit=u["type"], id=u["id"], x=x, y=y)
         self.actions.append({"tick": self.tick, "player": p, "action": action, "valid": reason is None,
                              "reason": reason or "ok"})
         if reason:
-            self.log("invalid_action", player=p, reason=reason)
+            self.log("invalid_action", {"action_seq": seq}, player=p, reason=reason)
 
-    def _hit_building(self, attacker_owner, b, dmg):
+    def _hit_building(self, u, b, dmg):
+        attacker_owner = u["owner"]
+        cause = {"action_seq": u["origin"], "unit_id": u["id"]}
         real = min(dmg, b["hp"])
         b["hp"] -= real
         self.damage_dealt[attacker_owner] += real
-        self.log("hit", player=attacker_owner, target_player=b["owner"], damage=real, target_id=b["id"])
+        self.log("hit", cause, player=attacker_owner, target_player=b["owner"], damage=real, target_id=b["id"])
         if b["hp"] <= 0:
-            self.log("destroyed", player=attacker_owner, building=b["type"], id=b["id"])
+            self.log("destroyed", cause, player=attacker_owner, building=b["type"], id=b["id"])
 
     def step(self):
         self.tick += 1
@@ -204,7 +218,7 @@ class ClashArena:
             t = min(targets, key=lambda b: (abs(b["x"] - u["x"]) + abs(b["y"] - u["y"]), b["id"]))
             dist = abs(t["x"] - u["x"]) + abs(t["y"] - u["y"])
             if dist <= UNIT[u["type"]][2]:
-                self._hit_building(u["owner"], t, UNIT[u["type"]][1])
+                self._hit_building(u, t, UNIT[u["type"]][1])
             elif t["x"] != u["x"]:
                 u["x"] += 1 if t["x"] > u["x"] else -1
             else:
@@ -222,9 +236,11 @@ class ClashArena:
                     real = min(dmg, u["hp"])
                     u["hp"] -= real
                     self.damage_dealt[b["owner"]] += real
-                    self.log("hit", player=b["owner"], target_player=u["owner"], damage=real, target_id=u["id"])
+                    self.log("hit", {"action_seq": b["origin"], "building_id": b["id"]},
+                             player=b["owner"], target_player=u["owner"], damage=real, target_id=u["id"])
         for u in [u for u in self.units if u["hp"] <= 0]:
-            self.log("death", player=u["owner"], unit=u["type"])
+            self.log("death", {"action_seq": u["origin"], "unit_id": u["id"]},
+                     player=u["owner"], unit=u["type"])
         self.units = [u for u in self.units if u["hp"] > 0]
         self.buildings = [b for b in self.buildings if b["hp"] > 0 or b["type"] == "town_hall"]
 
@@ -293,55 +309,141 @@ def catalog(scenario="basic"):
     }
 
 
+class Match:
+    """判断1回・1tickずつ進められる試合。試合ループの規則はここだけに置き、run_match はこれを回す。
+
+    使い方: finished() が偽の間、at_decision_point() なら両陣営の observe → 陣営ごとに
+    open_decision → (decide。例外なら record_bot_error)→ apply。続いて advance()。最後に finish()。
+    """
+
+    def __init__(self, scenario, provenance=False):
+        self.scenario = _scenario(scenario)
+        self.provenance = provenance
+        self._arena = ClashArena(self.scenario, provenance)
+        self._arena.snapshot()
+        self._applied = set()      # この tick で apply 済みの陣営
+        self._mark = None          # open_decision の (events の長さ, money)
+        self._stopped = False
+        self._stopped_by = None
+        self._result = None
+
+    @property
+    def tick(self):
+        return self._arena.tick
+
+    @property
+    def events(self):
+        return self._arena.events
+
+    def finished(self):
+        return self._stopped or self._result is not None or self._arena.finished()
+
+    def at_decision_point(self):
+        return (not self.finished() and self.tick % self.scenario.interval == 0
+                and len(self._applied) < 2)
+
+    def observe(self, player):
+        return self._arena.observe(player)
+
+    def open_decision(self, player):
+        self._mark = (player, len(self._arena.events), self._arena.money[player])
+
+    def record_bot_error(self, player, error):
+        # 判断の処理中のイベントなので、この判断で追加される行動の添字を由来にする
+        self._arena.log("bot_error", {"action_seq": len(self._arena.actions)},
+                         player=player, error=f"{type(error).__name__}: {str(error)[:200]}")
+
+    def apply(self, player, action):
+        """判断点でのみ、各陣営1回だけ呼べる(それ以外は RuntimeError)。"""
+        if not self.at_decision_point() or player in self._applied:
+            raise RuntimeError(f"apply は判断点で各陣営1回だけ呼べる(tick={self.tick}, player={player})")
+        a = self._arena
+        if self._mark is not None and self._mark[0] == player:
+            _, n0, m0 = self._mark
+        else:
+            n0, m0 = len(a.events), a.money[player]
+        self._mark = None
+        a.act(player, action)
+        self._applied.add(player)
+        rec = a.actions[-1]
+        return {"tick": rec["tick"], "player": player, "action": rec["action"], "valid": rec["valid"],
+                "reason": rec["reason"], "money_before": m0, "money_after": a.money[player],
+                "events": a.events[n0:], "action_seq": len(a.actions) - 1}
+
+    def advance(self):
+        if self.finished():
+            return []
+        a = self._arena
+        n = len(a.events)
+        a.step()
+        if a.tick % self.scenario.state_interval == 0:
+            a.snapshot()
+        self._applied = set()
+        self._mark = None
+        return a.events[n:]
+
+    def stop(self, player):
+        if self._stopped or self._result is not None:
+            return
+        self._stopped = True
+        self._stopped_by = player
+
+    def finish(self):
+        if self._result is not None:
+            return self._result
+        a = self._arena
+        if a.states[-1]["tick"] != a.tick:
+            a.snapshot()
+        summ = a.summary()
+        if not self._stopped:
+            extra = {}
+        elif self._stopped_by is None:
+            extra = {"aborted": True}
+        else:
+            extra = {"stopped_by": self._stopped_by}
+        a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], destruction_pct=summ["destruction_pct"],
+              **extra)
+        self._result = MatchResult(self.scenario, a.events, a.states, summ, a.actions,
+                                   self._stopped_by if self._stopped else None)
+        return self._result
+
+
 def run_match(bots, scenario="basic"):
     """bots は decide(obs) を持つ2体。任意のフック(すべて省略可):
     on_events(events) -- 判断の直前に、前回の通知以降のイベントを渡す
     on_action_result(result) -- 行動の処理直後に、行動結果(tick, player, action, valid, reason,
-        money_before, money_after, events)を渡す
+        money_before, money_after, events, action_seq)を渡す
     stop_requested() -- decide の直後に呼ぶ。真なら行動を処理せずに試合を打ち切る(stopped_by に記録)
     各陣営が on_events と on_action_result で受け取るイベントを順に連結すると、イベント列の先頭部分に一致する。
     """
-    sc = _scenario(scenario)
-    a = ClashArena(sc)
-    a.snapshot()
+    m = Match(scenario)
     cursor = [0, 0]
-    stopped_by = None
-    while not a.finished() and stopped_by is None:
-        if a.tick % sc.interval == 0:
-            obs = [a.observe(p) for p in (0, 1)]
+    while not m.finished():
+        if m.at_decision_point():
+            obs = [m.observe(p) for p in (0, 1)]
             for p in (0, 1):
                 bot = bots[p]
                 on_events = getattr(bot, "on_events", None)
                 if on_events is not None:
-                    on_events(a.events[cursor[p]:])
-                    cursor[p] = len(a.events)
+                    on_events(m.events[cursor[p]:])
+                    cursor[p] = len(m.events)
                 # decide の例外で記録される bot_error も行動結果のイベントとして渡すため、ここで区切る
-                n0, m0 = len(a.events), a.money[p]
+                m.open_decision(p)
                 try:
                     action = bot.decide(obs[p])
                 except Exception as e:
-                    a.log("bot_error", player=p, error=f"{type(e).__name__}: {str(e)[:200]}")
+                    m.record_bot_error(p, e)
                     action = {"action": "wait"}
                 stop = getattr(bot, "stop_requested", None)
                 if stop is not None and stop():
-                    stopped_by = p
+                    m.stop(p)
                     break
-                a.act(p, action)
+                result = m.apply(p, action)
                 on_result = getattr(bot, "on_action_result", None)
                 if on_result is not None:
-                    rec = a.actions[-1]
-                    on_result({"tick": rec["tick"], "player": p, "action": rec["action"], "valid": rec["valid"],
-                               "reason": rec["reason"], "money_before": m0, "money_after": a.money[p],
-                               "events": a.events[n0:]})
-                    cursor[p] = len(a.events)
-            if stopped_by is not None:
+                    on_result(result)
+                    cursor[p] = len(m.events)
+            if m.finished():
                 break
-        a.step()
-        if a.tick % sc.state_interval == 0:
-            a.snapshot()
-    if a.states[-1]["tick"] != a.tick:
-        a.snapshot()
-    summ = a.summary()
-    extra = {} if stopped_by is None else {"stopped_by": stopped_by}
-    a.log("match_end", winner=summ["winner"], ticks=summ["ticks"], destruction_pct=summ["destruction_pct"], **extra)
-    return MatchResult(sc, a.events, a.states, summ, a.actions, stopped_by)
+        m.advance()
+    return m.finish()
