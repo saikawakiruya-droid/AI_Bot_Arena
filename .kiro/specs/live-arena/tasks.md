@@ -134,17 +134,17 @@
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_runner_flow.py"` が成功する
   - _Requirements: 2.8, 4.2, 4.5, 9.5, 9.6_
 
-- [ ] 9. Web サーバーと起動
-- [ ] 9.1 読み取りの窓口・配信・安全の確認を作る
+- [x] 9. Web サーバーと起動
+- [x] 9.1 読み取りの窓口・配信・安全の確認を作る
   - テストを先に書く(空きポートで起動): 画面のページ・選択肢・状態・操作一覧(play-console と同じ項目とヘルプ)が取れる、配信が開ける、127.0.0.1 以外での待ち受けは拒否、Host ヘッダが違えば 403、JSON でない POST や大きすぎる本文は 400、CORS ヘッダを返さない
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_server.py"` が成功する
   - _Requirements: 5.1, 10.1, 11.1_
   - _Depends: 6.1, 6.2, 8.2_
-- [ ] 9.2 操作と介入の窓口を作る
+- [x] 9.2 操作と介入の窓口を作る
   - テストを先に書く: 試合の開始(設定不正は日本語の理由で 400、進行中は 409)、進行操作・速度・判断モード・操作者・予約・取り消し・承認(差し替えはコマンド行)・指示メモ(空や長すぎは 400)、コマンド行は play-console と同じ規則で解釈され、解釈できない・引数不足・形式不正は play-console と同じ日本語の理由で 400、状態の競合は 409
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_server_control.py"` が成功する
   - _Requirements: 1.1, 1.4, 1.5, 1.7, 4.7, 5.1, 5.2, 6.2_
-- [ ] 9.3 起動コマンドを作る
+- [x] 9.3 起動コマンドを作る
   - テストを先に書く: 起動すると画面のアドレスと「認証なし・このPCの中だけ」を日本語で表示する、ポート使用中は日本語の理由を表示して終了コード 2、保存先とポートを指定できる
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_cli.py"` が成功し、`python live-arena/live.py --port 0` で起動してブラウザで画面が開ける
   - _Requirements: 11.2, 11.3, 11.4_
