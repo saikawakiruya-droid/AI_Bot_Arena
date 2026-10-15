@@ -57,6 +57,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/decisions.py` | 判断の確定手続き(同期・リアルタイム、エージェント・人間・承認、予約、指示メモ) |
 | `live_arena/session.py` | 1試合の判断・適用・記録・介入の束ね(ArenaSession)。判断の記録と由来つきのイベントを発生と同時にログへ書く |
 | `live_arena/store.py` | 試合ログ(`match_log.jsonl`: 見出し・全記録・締め)とリプレイ(`replay.jsonl`、契約の検証つき)の保存 |
+| `live_arena/runner.py` | 試合スレッド(MatchRunner): 受信箱で命令とエージェントの応答を受け、速さ(0.5x/1x/2x/4x/最速、1x=5tick/秒)・一時停止・コマ送り・次の判断点までに合わせて試合を進める |
 | `live_arena/broker.py` | リアルタイム配信の中継(SSE の接続ごとの送信・再送・状態フレームのまとめ) |
 
 ## テスト
