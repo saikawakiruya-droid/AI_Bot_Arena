@@ -305,7 +305,8 @@ def prov_bots():
                    {"action": "spawn", "unit": "shield"})]
 
 
-PROV_SC = Scenario("prov", seed=4, max_ticks=300, start_money=250, base_hp=200)
+# 基地HPは、ユニットの撃破(death)が試合の終わりより前に起きる値にする(4.2 でレーンを短くしたため 200 から上げた)
+PROV_SC = Scenario("prov", seed=4, max_ticks=300, start_money=250, base_hp=300)
 
 
 class ProvenanceAndReplayTests(unittest.TestCase):

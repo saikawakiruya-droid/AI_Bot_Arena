@@ -33,5 +33,6 @@ python -m unittest discover -s tests/game-battlecats -p "test_*.py"
 | `test_parity.py` | モックとの一致(公開名・シナリオの項目・試合オブジェクトの形・行動結果のキー・フックの呼び順・判断点の tick 列) |
 | `test_determinism.py` | 決定性(同じシードで指紋が一致・シード違いでイベントが変わる・応答時間に依らない)と性能(基本シナリオの1試合が1秒以内) |
 | `test_presets.py` | 既定のボットの登録表(5種・無い名前の日本語のエラー・ルール型のサンプルが変換コマンドと同じ JSON)と、複数シード・両配置で資金不足とクールタイム中の無効な行動が0件 |
+| `test_balance.py` | バランス(異なる組 × シード 1〜10 × 両配置で引き分け2割以下、全既定ボットに勝ちと負け、同じボット同士 × シード 1〜20 で決着が半数以上・先手の勝ちが3〜7割、待機だけのボットに全勝、rule_sample 対スクリプト型の8割以上が決着、資金不足・クールタイム中の行動が0件)。失敗時は組・シード・配置ごとの勝敗表を出す |
 
 以降のタスクで足すファイル(設計の File Structure Plan): `test_script_bot.py`・`test_rule_bot.py`・`test_rule_ja.py`・`test_cli.py`・`test_presets.py`・`test_balance.py`。

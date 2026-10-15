@@ -19,8 +19,8 @@ class UnitSpec:
 
 # キーは契約の UNITS["battlecats"] と同じ3種
 UNITS = {
-    "swordsman": UnitSpec(cost=50, hp=100, attack=15, range=1, attack_interval=2, speed=2, spawn_cooldown=10),
-    "shield": UnitSpec(cost=100, hp=300, attack=8, range=1, attack_interval=3, speed=1, spawn_cooldown=20),
+    "swordsman": UnitSpec(cost=50, hp=100, attack=12, range=1, attack_interval=2, speed=2, spawn_cooldown=10),
+    "shield": UnitSpec(cost=100, hp=300, attack=12, range=1, attack_interval=3, speed=1, spawn_cooldown=20),
     "archer": UnitSpec(cost=150, hp=70, attack=18, range=7, attack_interval=3, speed=1, spawn_cooldown=25),
 }
 
@@ -35,7 +35,7 @@ UNIT_LIMIT = 30            # 陣営ごとのユニット数の上限
 
 # レーン: 先手の基地は位置 0、後手の基地は位置 LANE_LENGTH。
 # 召喚位置は先手 SPAWN_OFFSET + ずれ、後手 LANE_LENGTH - SPAWN_OFFSET - ずれ(ずれ 0〜SPAWN_JITTER)
-LANE_LENGTH = 100
+LANE_LENGTH = 40
 SPAWN_OFFSET = 3
 SPAWN_JITTER = 2
 
