@@ -1,7 +1,8 @@
 """試合設定の型(MatchConfig / SideConfig / AgentSpec / ApprovalPolicy)・速度表・JSON からの検証。
 
 名前(ゲーム・シナリオ・方針)の検証は play-console のゲーム定義に委ね、その日本語のエラー
-(選べる値の一覧つき)をそのまま使う。外部エージェントの URL は HttpBot と同じ規則
+(選べる値の一覧つき)をそのまま使う。エンジン名(省略時はモック)は live_arena.games の登録表で確かめ、
+シナリオ・方針はそのエンジンのゲーム定義で確かめる。外部エージェントの URL は HttpBot と同じ規則
 (127.0.0.1 / localhost のみ)で確かめる。
 """
 import dataclasses
@@ -72,6 +73,7 @@ class MatchConfig:
     mode: DecisionMode = "sync"
     speed: str = DEFAULT_SPEED
     approval: ApprovalPolicy = field(default_factory=ApprovalPolicy)
+    engine: str = "mock"             # エンジン名(mock / real。既定はモック)
 
     def to_dict(self):
         """JSON にできる辞書(parse_match_config で同じ設定に戻る)。"""
@@ -160,7 +162,15 @@ def parse_match_config(doc):
     if game is None:
         raise ConfigError(f"ゲームを指定してください。選べる値: {', '.join(GAMES)}")
     try:
-        spec = get_game(game)
+        get_game(game)
+    except ValueError as e:
+        raise ConfigError(str(e)) from None
+    engine = doc.get("engine")
+    if engine is None:
+        engine = "mock"
+    from .games import get_live_game  # games が config の定数を使うため、ここで読み込む
+    try:
+        spec = get_live_game(game, engine if isinstance(engine, str) else str(engine)).spec
     except ValueError as e:
         raise ConfigError(str(e)) from None
     scenario = doc.get("scenario") or spec.default_scenario
@@ -187,4 +197,4 @@ def parse_match_config(doc):
     if speed not in SPEEDS:
         raise _choices_error("速さ", speed, SPEEDS)
     return MatchConfig(game=spec.name, scenario=scenario, seed=seed, max_ticks=max_ticks, sides=sides,
-                       mode=mode, speed=speed, approval=_parse_approval(doc.get("approval")))
+                       mode=mode, speed=speed, approval=_parse_approval(doc.get("approval")), engine=engine)

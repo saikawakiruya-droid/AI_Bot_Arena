@@ -24,6 +24,7 @@ class GameSpec:
     policies: dict                  # 方針名 -> (scenario, player) -> observation->action の関数
     default_opponent: str
     catalog_fn: Callable[[Any], dict]
+    engine: str = "mock"            # "mock" | "real"
 
     def make_scenario(self, name, seed=None, max_ticks=None):
         """シナリオ名のシナリオに、指定された乱数シード・最大tickを反映した複製を返す。"""
@@ -68,8 +69,45 @@ GAMES = {
 }
 
 
-def get_game(name):
-    """ゲーム名の定義を返す。無ければ選べる名前の一覧つきの ValueError。"""
+# ゲームごとに選べるエンジン(先頭が既定)
+ENGINES = {"battlecats": ("mock", "real"), "clash": ("mock",)}
+ENGINE_TITLES = {"mock": "モック", "real": "本物"}
+
+_REAL_GAMES = {}
+
+
+def _preset_policy(name):
+    def make(sc, p):
+        from battlecats_bots import make_preset
+        import battlecats_engine
+        return make_preset(name, battlecats_engine.catalog(sc)).decide
+    return make
+
+
+def _real_battlecats():
+    """本物のにゃんこ型の定義。モックと同じ方針+既定のボット、既定の相手は counter。
+
+    本物のエンジンは選ばれたときだけ読み込む(モックだけを使う側は game-battlecats が無くても動く)。
+    """
+    import battlecats_engine
+    from battlecats_bots import PRESETS
+    mock = GAMES["battlecats"]
+    policies = dict(mock.policies)
+    policies.update({name: _preset_policy(name) for name in PRESETS})
+    return dataclasses.replace(
+        mock, run_match=battlecats_engine.run_match, scenarios=battlecats_engine.SCENARIOS,
+        policies=policies, default_opponent="counter", catalog_fn=battlecats_engine.catalog, engine="real")
+
+
+def get_game(name, engine="mock"):
+    """ゲーム名とエンジン名(既定はモック)の定義を返す。無ければ選べる値の一覧つきの ValueError。"""
     if name not in GAMES:
         raise _choices_error("ゲーム", name, GAMES)
-    return GAMES[name]
+    engines = ENGINES[name]
+    if engine not in engines:
+        raise ValueError(f"エンジン「{engine}」は {GAMES[name].title} にはありません。選べる値: {', '.join(engines)}")
+    if engine == "mock":
+        return GAMES[name]
+    if name not in _REAL_GAMES:
+        _REAL_GAMES[name] = _real_battlecats()
+    return _REAL_GAMES[name]

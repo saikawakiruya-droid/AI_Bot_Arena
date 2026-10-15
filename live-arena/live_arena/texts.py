@@ -31,12 +31,20 @@ DECIDED_BY_TEXT = {
     "error_wait": "エージェントのエラーで待機",
     "no_input_wait": "人間の入力がなく待機",
 }
+ENGINE_TEXT = {"mock": "モック", "real": "本物のエンジン"}
 APPROVAL_CHOICE_TEXT = {"approve": "承認", "replace": "差し替え", "wait": "待機に変更"}
 NO_CAUSE = "行動に由来しない"
 
 
 def side_name(player):
     return SIDE_NAMES[player] if player in (0, 1) else "陣営なし"
+
+
+def engine_suffix(engine):
+    """試合の見出しに足すエンジンの表示。モック(既定)では何も足さない(従来の文言のまま)。"""
+    if engine in (None, "mock"):
+        return ""
+    return f"({ENGINE_TEXT.get(engine, engine)})"
 
 
 def speed_text(speed):

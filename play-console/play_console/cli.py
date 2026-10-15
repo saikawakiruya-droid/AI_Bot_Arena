@@ -25,14 +25,17 @@ class _Parser(argparse.ArgumentParser):
 def build_parser():
     p = _Parser(
         prog="play.py",
-        description="モックエンジンの試合を、人間がコンソールから1陣営ぶん操作する。"
+        description="にゃんこ型・クラクラ型の試合(既定はモックエンジン、--engine real で本物のにゃんこ型)を、人間がコンソールから1陣営ぶん操作する。"
                     "--script か --autopilot を指定すると疑似プレイ(入力待ちなし)、なければ対話モード。")
     p.add_argument("game", nargs="?", help="遊ぶゲーム: " + " / ".join(GAMES))
+    p.add_argument("--engine", default="mock",
+                   help="エンジン: mock=モック、real=本物(既定 mock。real は battlecats だけ)")
     p.add_argument("--side", default="0", help="自分の陣営: 0=先手、1=後手(既定 0)")
     p.add_argument("--scenario", help="シナリオ名(既定 basic)")
     p.add_argument("--seed", help="乱数シード(既定はシナリオの値)")
     p.add_argument("--max-ticks", help="最大tick数(既定はシナリオの値)")
-    p.add_argument("--opponent", help="相手の方針(既定: battlecats は threshold、clash は script)")
+    p.add_argument("--opponent", help="相手の方針(既定: battlecats は threshold(--engine real では counter)、"
+                                      "clash は script)")
     p.add_argument("--script", metavar="FILE", help="入力スクリプト(1行に1入力、UTF-8)。疑似プレイになる")
     p.add_argument("--autopilot", metavar="NAME", help="自動操縦の方針。疑似プレイになる(スクリプトの後に使う)")
     p.add_argument("--transcript", metavar="FILE", help="プレイ記録(画面出力と同じ内容、UTF-8)の保存先")
@@ -71,7 +74,7 @@ def parse_config(argv):
     if args.game is None:
         raise UsageError(f"ゲームを指定してください。選べる値: {', '.join(GAMES)}")
     try:
-        game = get_game(args.game)
+        game = get_game(args.game, args.engine)
         if args.scenario is not None:
             game.make_scenario(args.scenario)
     except ValueError as e:
@@ -84,7 +87,7 @@ def parse_config(argv):
     max_ticks = _int(args.max_ticks, "最大tick", minimum=1)
     lines = _read_script(args.script) if args.script is not None else None
     interactive = lines is None and args.autopilot is None
-    cfg = SessionConfig(game=game.name, side=SIDES[args.side], scenario=args.scenario, seed=seed,
+    cfg = SessionConfig(game=game.name, engine=game.engine, side=SIDES[args.side], scenario=args.scenario, seed=seed,
                         max_ticks=max_ticks, opponent=args.opponent, interactive=interactive,
                         replay_path=args.replay)
     return cfg, lines, args.autopilot, args

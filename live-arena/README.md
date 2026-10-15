@@ -15,6 +15,7 @@
 - Python 3.10+ の標準ライブラリのみ
 - `arena-interface`(契約の検証・リプレイ・HTTP エージェント)
 - `game-battlecats/mock`、`game-clash/mock`(エンジン)
+- `game-battlecats`(にゃんこ型の本物のエンジン `battlecats_engine` と既定のボット `battlecats_bots`。エンジンの選択で使う)
 - `agent-loop/mock`(ダミー方針・ダミーエージェント)
 - `play-console` の公開部品(ゲーム定義、日本語のメッセージ、操作一覧と入力の解釈、文字の盤面)。play-console のコードは変更しない
 - 依存の向き: 契約 → エンジン → play-console → live-arena(逆向きの import はしない)
@@ -42,6 +43,18 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 - `match_log.jsonl`: 1行目が見出し(`type: header`、設定を含む)、続いてログの全記録(`type: entry`、判断・イベント・介入・エージェント・system)、最終行が締め(`type: footer`、サマリー・打ち切りか・判断の数と人間が関与した判断の数)。判断の記録は `data.decided_by` と `data.human_involved` で誰が決めたかが分かり、イベントの記録は `decision_id` に由来する判断の ID(行動に由来しなければ `null`)を持つ。ローカルの絶対パスは書かない。
 - `replay.jsonl`: 契約(arena-interface)のリプレイ。イベントは由来(`cause`)を含む。
 
+## エンジンの選択
+
+にゃんこ型は、モック(`mock`、既定)と本物のエンジン(`real`、`battlecats_engine`)を選べる。クラクラ型はモックだけ。
+
+- 選べるエンジンとエンジンごとのゲーム定義(シナリオ・方針・既定の相手)は play-console のもの(`play_console.games` の `ENGINES`・`get_game(name, engine)`)をそのまま使う。live-arena はエンジンごとの `Match` を組にするだけ
+- 試合の設定(`POST /api/match` の config)の `engine` で指定する。省略(または `null`)はモックで、これまでの設定・結果は変わらない。
+- 本物のエンジンの方針は、モックと同じ名前(`threshold`・`random`・`spawn`・`wait`)に既定のボット(`rush`・`tank`・`eco`・`counter`・`rule_sample`)を足したもの。既定の相手は `counter`。既定のボットはモックでは選べない。
+- 無いエンジン名(クラクラ型の `real` など)は、試合を始めずに日本語の理由と選べる値を返す(400)。
+- `GET /api/options` のゲームごとの項目に `engines`(選べるエンジンの並び)・`default_engine`・`policies_by_engine`(エンジン → 方針の並び)・`default_policy_by_engine` が付く。`policies`・`default_policy` はモックのもの。
+- 開始画面は、選んだゲームにエンジンが2つ以上あるときだけ「エンジン」の選択を表示し、エンジンに応じて方針の選択肢を切り替える。画面用の状態(`/api/state`)の `engine` と、試合の見出し(「にゃんこ型(本物のエンジン)」)でエンジンが分かる。保存される試合ログの見出しの設定にも `engine` が入る。
+- 本物のエンジンのユニット同士の攻撃(`hit`)は攻撃者と対象の ID を持ち、ダメージページの「攻撃したユニット」「対象」に種類と ID が出る。
+
 ## 構成
 
 | ファイル | 役割 |
@@ -53,7 +66,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/cli.py` | 引数の解釈(`--port`・`--out`)、サーバーの起動と日本語の起動表示(アドレス、認証なし・このPCの中だけ)、ポート使用中は終了コード 2 |
 | `live_arena/config.py` | 試合設定の型(MatchConfig など)・速度表・JSON からの検証(日本語のエラー) |
 | `live_arena/clock.py` | 時刻と待機の差し替え口(RealClock / テスト用 FakeClock) |
-| `live_arena/games.py` | ゲームごとの部品の束(play-console のゲーム定義 + エンジンの `Match`) |
+| `live_arena/games.py` | ゲームごとの部品の束(play-console のゲーム定義 + エンジンの `Match`)。エンジン(`mock` / `real`)ごとの登録表と選択肢の一覧 |
 | `live_arena/texts.py` | 観戦者視点(先手/後手)の日本語の文言・盤面・状態の行 |
 | `live_arena/causality.py` | イベントの由来(行動番号)→ 判断の ID の結び付け |
 | `live_arena/logbook.py` | ログ帳(連番・履歴・購読者) |

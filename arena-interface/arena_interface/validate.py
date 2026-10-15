@@ -4,7 +4,9 @@
 形式のみを見る。資金などのゲーム状態に依存する検証(有効/無効の判定)はエンジンの責務。
 """
 from . import SCHEMA_VERSION  # noqa: F401  (公開名として残す)
-from .version import check_schema_version
+from .version import check_schema_version, parse_version
+
+METRICS_SINCE = (0, 2)  # サマリーの追加指標を確かめる版。0.1 以前のサマリーでは従来どおり未知の項目として無視する
 
 GAMES = ("battlecats", "clash")
 UNITS = {
@@ -21,7 +23,13 @@ INVALID_REASONS = (
     "unknown_action", "unknown_unit", "unknown_building", "bad_params",
     "insufficient_money", "unit_limit", "income_cap", "out_of_bounds",
     "occupied", "max_level", "no_trained_unit", "not_found",
+    "spawn_cooldown",  # 0.2 で追加(召喚クールタイム中)
 )
+# サマリーの省略可能な追加指標(0.2)
+END_REASONS = ("base_destroyed", "max_ticks", "stopped", "aborted")  # 終わり方 end_reason
+SUMMARY_PAIR_INTS = ("base_damage_dealt", "unit_damage_dealt", "money_earned", "money_spent",
+                     "units_spawned", "units_lost", "kills")  # 陣営ごとの [int >= 0, int >= 0]
+UNIT_STAT_KEYS = ("spawned", "lost", "kills", "damage_dealt", "damage_taken")  # unit_stats の各種類の項目
 EVENTS = {
     "battlecats": {
         "spawn": ("player", "unit", "id"),
@@ -111,6 +119,8 @@ def validate_observation(obs, game="battlecats"):
                         errs.append(f"observation: bad building in {side}: {b}")
     if "operator_notes" in obs:  # 省略可能な追加項目(後方互換)。あるときだけ形を確かめる
         errs += validate_operator_notes(obs["operator_notes"])
+    if "spawn_cooldowns" in obs:  # 省略可能な追加項目(後方互換)
+        errs += validate_spawn_cooldowns(obs["spawn_cooldowns"], game)
     return errs
 
 
@@ -123,6 +133,61 @@ def validate_operator_notes(notes):
         if not (isinstance(n, dict) and _int(n.get("tick")) and n["tick"] >= 0
                 and isinstance(n.get("text"), str) and 1 <= len(n["text"]) <= NOTE_MAX_LEN):
             errs.append(f"observation: bad operator note {n!r} (needs tick int >= 0, text 1-{NOTE_MAX_LEN} chars)")
+    return errs
+
+
+def validate_spawn_cooldowns(value, game="battlecats"):
+    """観測の省略可能な追加項目 spawn_cooldowns: {ユニットの種類(UNITS[game]): 残りtick(int >= 0)}"""
+    if not isinstance(value, dict):
+        return ["observation: spawn_cooldowns must be an object"]
+    errs = []
+    for k, n in value.items():
+        if k not in UNITS[game]:
+            errs.append(f"observation: spawn_cooldowns key {k!r} not in {UNITS[game]}")
+        elif not (_int(n) and n >= 0):
+            errs.append(f"observation: spawn_cooldowns[{k!r}] must be int >= 0")
+    return errs
+
+
+def _nonneg_int(x):
+    return _int(x) and x >= 0
+
+
+def _per_player_dicts(sm, key, keys, check, errs, what):
+    """[陣営0の辞書, 陣営1の辞書]。キーは keys のいずれか、値は check を満たす。"""
+    x = sm[key]
+    if not (isinstance(x, list) and len(x) == 2 and all(isinstance(d, dict) for d in x)):
+        errs.append(f"summary: {key} must be [object, object]")
+        return
+    for p, d in enumerate(x):
+        for k, val in d.items():
+            if k not in keys:
+                errs.append(f"summary: {key}[{p}] key {k!r} not in {keys}")
+            elif not check(val):
+                errs.append(f"summary: {key}[{p}][{k!r}] must be {what}")
+
+
+def validate_summary_metrics(sm, game="battlecats"):
+    """サマリーの省略可能な追加指標。あるキーだけ形を確かめる(無ければ [])。"""
+    if not isinstance(sm, dict):
+        return ["summary: not an object"]
+    errs = []
+    for k in SUMMARY_PAIR_INTS:
+        if k in sm and not (isinstance(sm[k], list) and len(sm[k]) == 2 and all(_nonneg_int(e) for e in sm[k])):
+            errs.append(f"summary: {k} must be [int >= 0, int >= 0]")
+    if "resource_efficiency" in sm:
+        x = sm["resource_efficiency"]
+        if not (_pair(x) and all(e >= 0 for e in x)):
+            errs.append("summary: resource_efficiency must be [number >= 0, number >= 0]")
+    if "invalid_reasons" in sm:
+        _per_player_dicts(sm, "invalid_reasons", INVALID_REASONS, _nonneg_int, errs, "int >= 0")
+    if "unit_stats" in sm:
+        def stat(s):
+            return isinstance(s, dict) and all(k in s and _nonneg_int(s[k]) for k in UNIT_STAT_KEYS)
+        _per_player_dicts(sm, "unit_stats", UNITS[game], stat, errs,
+                          f"an object with int >= 0 {UNIT_STAT_KEYS}")
+    if "end_reason" in sm and (not isinstance(sm["end_reason"], str) or sm["end_reason"] not in END_REASONS):
+        errs.append(f"summary: end_reason {sm['end_reason']!r} not in {END_REASONS}")
     return errs
 
 
@@ -246,6 +311,9 @@ def validate_summary(sm, game="battlecats"):
     for k in ("damage_dealt", "money", key):
         if k in sm and not _pair(sm[k]):
             errs.append(f"summary: {k} must be [number, number]")
+    ver = parse_version(sm["schema_version"])
+    if ver is not None and ver >= METRICS_SINCE:  # 省略可能な追加指標(0.2 以降のサマリーで、キーがあるときだけ)
+        errs += validate_summary_metrics(sm, game)
     return errs
 
 

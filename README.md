@@ -8,7 +8,7 @@ AIエージェントが戦略ゲーム用のボットを作成・操作・改善
 | ノード | 階層 | 役割 |
 |---|---|---|
 | [arena-interface](arena-interface/README.md) | 子 | 共通インターフェース(契約) |
-| [game-battlecats](game-battlecats/README.md) / [mock](game-battlecats/mock/README.md) | 子/孫 | にゃんこ型エンジン |
+| [game-battlecats](game-battlecats/README.md) / [mock](game-battlecats/mock/README.md) | 子/孫 | にゃんこ型エンジン(本物のエンジン・既定のボット・ルール文の変換。play-console・live-arena でモックと切り替え) |
 | [game-clash](game-clash/README.md) / [mock](game-clash/mock/README.md) | 子/孫 | クラクラ型(タワーストラテジー) |
 | [agent-loop](agent-loop/README.md) / [mock](agent-loop/mock/README.md) | 子/孫 | AI接続・自動改善ループ |
 | [minecraft-world](minecraft-world/README.md) / [mock](minecraft-world/mock/README.md) | 子/孫 | Minecraft連携 |
