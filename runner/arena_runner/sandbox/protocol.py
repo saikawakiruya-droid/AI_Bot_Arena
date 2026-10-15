@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, Optional, Protocol, runtime_checkable
@@ -45,6 +46,11 @@ class ContainerSpec:
     label: str                  # 片付け用のラベル値(実行ごとの ID)
     name: str                   # "arena-runner-<uuid>"
     settings: SandboxSettings
+
+    @classmethod
+    def new(cls, label: str, settings: SandboxSettings) -> "ContainerSpec":
+        """新しいコンテナの名前(arena-runner-<uuid>)をつけた起動の設定。"""
+        return cls(label=label, name=f"{LABEL_KEY}-{uuid.uuid4().hex}", settings=settings)
 
 
 @dataclass(frozen=True)
