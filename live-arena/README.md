@@ -42,6 +42,16 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/__main__.py` | `python -m live_arena` の入口 |
 | `live_arena/bootstrap.py` | リポジトリのルートを探して play-console と各ノードを読み込めるようにする |
 | `live_arena/cli.py` | 引数の解釈と起動表示 |
+| `live_arena/config.py` | 試合設定の型(MatchConfig など)・速度表・JSON からの検証(日本語のエラー) |
+| `live_arena/clock.py` | 時刻と待機の差し替え口(RealClock / テスト用 FakeClock) |
+| `live_arena/games.py` | ゲームごとの部品の束(play-console のゲーム定義 + エンジンの `Match`) |
+| `live_arena/texts.py` | 観戦者視点(先手/後手)の日本語の文言・盤面・状態の行 |
+| `live_arena/causality.py` | イベントの由来(行動番号)→ 判断の ID の結び付け |
+| `live_arena/logbook.py` | ログ帳(連番・履歴・購読者) |
+| `live_arena/agents.py` | エージェントの非同期呼び出し(陣営ごとのスレッド)と設定からの組み立て |
+| `live_arena/decisions.py` | 判断の確定手続き(同期・リアルタイム、エージェント・人間・承認、予約、指示メモ) |
+| `live_arena/session.py` | 1試合の判断・適用・記録・介入の束ね(ArenaSession)。判断の記録と由来つきのイベントを発生と同時にログへ書く |
+| `live_arena/broker.py` | リアルタイム配信の中継(SSE の接続ごとの送信・再送・状態フレームのまとめ) |
 
 ## テスト
 
