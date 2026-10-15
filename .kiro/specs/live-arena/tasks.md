@@ -159,8 +159,8 @@
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_e2e_flow.py"` が成功し、続けて `python -m unittest discover -s tests/live-arena -p "test_*.py"` と各モック・契約・play-console のテスト一式(`-s tests/game-battlecats_mock`、`-s tests/game-clash_mock`、`-s tests/arena-interface`、`-s tests/agent-loop_mock`、`-s tests/play-console`)がすべて成功する
   - _Requirements: 3.3, 3.4, 3.5, 4.2, 4.4, 9.3, 12.2_
 
-- [ ] 11. 画面の見た目の改修(design.md 追補)
-- [ ] 11.1 観戦・操作画面を、参考の観戦ページの見た目(ダーク基調・英字の小見出し・数値タイル・出来事フィード)に合わせる
+- [x] 11. 画面の見た目の改修(design.md 追補)
+- [x] 11.1 観戦・操作画面を、参考の観戦ページの見た目(ダーク基調・英字の小見出し・数値タイル・出来事フィード)に合わせる
   - 先に、画面の静的テストに次を足す: 単一ダークテーマの色トークン(背景・面・強調ピンク・副色紫・成功/警告/危険/ワールド)が :root にある/ヘッダーに接続状態のランプがある/数値タイル4枚と試合の見出し行がある/ログの行に種類ごとの左の色帯のクラスがある/外部リソースが無いまま/既存の要素ID・API・SSE の参照がすべて残っている
   - 機能・要素ID・文言の意味は変えない。既存の page テスト(node でのログモデルのテストを含む)が通ったまま
   - 完了条件: `python -m unittest discover -s tests/live-arena -p "test_page*.py"` と live-arena 全体が成功し、ヘッドレスのブラウザで撮った画面が design.md 追補の構成になっている
