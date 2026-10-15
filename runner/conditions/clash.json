@@ -1,0 +1,4 @@
+{"id": "clash-v1", "game": "clash",
+ "dev":     {"opponents": ["builtin:idle@1", "builtin:turtle@1", "builtin:raider@1"], "scenarios": ["basic", "wide"], "seeds": [101, 102, 103, 104, 105]},
+ "holdout": {"opponents": ["builtin:turtle@1", "builtin:raider@1"], "scenarios": ["basic", "wide"], "seeds": [9001, 9002, 9003, 9004, 9005]},
+ "holdout_reuse_warn": 20}
