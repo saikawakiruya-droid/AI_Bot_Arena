@@ -29,7 +29,7 @@
   - 完了条件: `python -m unittest discover -s tests/arena-interface -p "test_state_summary.py"` が成功し、全件の実行でも既存テストが成功する
   - _Requirements: 4.1, 4.2, 4.3, 4.4, 4.5, 10.8, 12.1_
 
-- [ ] 3.2 サマリーの指標の型を確かめる
+- [x] 3.2 サマリーの指標の型を確かめる
   - 先に、負の ticks・小数の seed・bool の action_count・負の invalid_actions・rate が 1.5 や文字列、money や damage_dealt が3要素や文字列入り、base_hp(にゃんこ型)/destruction_pct(クラクラ型)が2要素でない場合を拒否し、同梱リプレイのサマリーと、行動0件(rate 0.0)のサマリーが適合のままであることを確かめるテストを書く
   - サマリーの検証に、件数・tick・シードが0以上の整数、無効率が0以上1以下の数、陣営ごとの値が数値2要素であることの確認を加える。資源利用効率・ユニットごとの戦績は必須にしない
   - 完了条件: `python -m unittest discover -s tests/arena-interface -p "test_state_summary.py"` が成功し、全件の実行でも既存テストが成功する

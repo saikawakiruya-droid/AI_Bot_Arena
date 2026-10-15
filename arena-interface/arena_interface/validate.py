@@ -232,12 +232,24 @@ def validate_summary(sm, game="battlecats"):
         errs.append(f"summary: game must be '{game}'")
     if sm["winner"] not in (None, 0, 1):
         errs.append("summary: winner must be null, 0 or 1")
-    if not (isinstance(sm["damage_dealt"], list) and len(sm["damage_dealt"]) == 2):
-        errs.append("summary: damage_dealt must be a 2-list")
+    for k in ("ticks", "seed", "action_count", "invalid_actions"):
+        if not _int(sm[k]) or sm[k] < 0:
+            errs.append(f"summary: {k} must be int >= 0")
+    rate = sm["invalid_action_rate"]
+    if not (_num(rate) and 0 <= rate <= 1):
+        errs.append("summary: invalid_action_rate must be a number in [0, 1]")
     key = "base_hp" if game == "battlecats" else "destruction_pct"
     if key not in sm:
         errs.append(f"summary: missing '{key}'")
+    for k in ("damage_dealt", "money", key):
+        if k in sm and not _pair(sm[k]):
+            errs.append(f"summary: {k} must be [number, number]")
     return errs
+
+
+def _pair(x):
+    """陣営0・1の数値2要素のリスト(bool は数値として扱わない)。"""
+    return isinstance(x, list) and len(x) == 2 and all(_num(e) for e in x)
 
 
 def validate_replay_line(line, game=None):

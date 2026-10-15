@@ -58,5 +58,54 @@ class StateTests(unittest.TestCase):
                 self.assertEqual(v.validate_state(_body(st), game), [], st)
 
 
+BC_SUM = {"schema_version": "0.1", "game": "battlecats", "winner": 0, "ticks": 30, "seed": 3,
+          "action_count": 10, "invalid_actions": 2, "invalid_action_rate": 0.2, "damage_dealt": [100, 20],
+          "money": [10, 40], "base_hp": [500, 0]}
+CL_SUM = dict(BC_SUM, game="clash", destruction_pct=[12.5, 100])
+del CL_SUM["base_hp"]
+
+
+class SummaryTests(unittest.TestCase):
+    def test_valid(self):
+        self.assertEqual(v.validate_summary(BC_SUM), [])
+        self.assertEqual(v.validate_summary(CL_SUM, "clash"), [])
+        no_actions = dict(BC_SUM, action_count=0, invalid_actions=0, invalid_action_rate=0.0, winner=None)
+        self.assertEqual(v.validate_summary(no_actions), [])
+        self.assertEqual(v.validate_summary(dict(BC_SUM, invalid_action_rate=1)), [])
+        self.assertEqual(v.validate_summary(dict(BC_SUM, invalid_action_rate=0)), [])
+        self.assertEqual(v.validate_summary(dict(BC_SUM, damage_dealt=[1.5, 0], money=[0.0, 3])), [])
+
+    def test_bad_counts(self):
+        bads = [("ticks", -1), ("ticks", 1.0), ("ticks", True), ("seed", 1.5), ("seed", -3), ("seed", "1"),
+                ("action_count", True), ("action_count", None), ("invalid_actions", -1), ("invalid_actions", 0.0)]
+        for k, x in bads:
+            self.assertTrue(v.validate_summary(dict(BC_SUM, **{k: x})), (k, x))
+            self.assertTrue(v.validate_summary(dict(CL_SUM, **{k: x}), "clash"), (k, x))
+
+    def test_bad_rate(self):
+        for x in (1.5, -0.1, "0.1", None, True, [0.1]):
+            self.assertTrue(v.validate_summary(dict(BC_SUM, invalid_action_rate=x)), repr(x))
+
+    def test_bad_pairs(self):
+        for k in ("damage_dealt", "money"):
+            for x in ([1, 2, 3], [1, "2"], [1], "12", None, [True, 0], {"0": 1, "1": 2}):
+                self.assertTrue(v.validate_summary(dict(BC_SUM, **{k: x})), (k, x))
+                self.assertTrue(v.validate_summary(dict(CL_SUM, **{k: x}), "clash"), (k, x))
+        for x in ([1], [1, 2, 3], [1, "x"], 5):
+            self.assertTrue(v.validate_summary(dict(BC_SUM, base_hp=x)), ("base_hp", x))
+            self.assertTrue(v.validate_summary(dict(CL_SUM, destruction_pct=x), "clash"), ("destruction_pct", x))
+
+    def test_optional_metrics_not_required(self):
+        # 資源利用効率・ユニットごとの戦績は必須にしない(あっても拒否しない)
+        self.assertEqual(v.validate_summary(dict(BC_SUM, resource_efficiency=[0.5, 0.7],
+                                                 unit_stats={"archer": {"spawned": 3}})), [])
+
+    def test_bundled_summaries_valid(self):
+        for game in ("battlecats", "clash"):
+            sm = _lines(game)[-1]
+            self.assertEqual(sm["type"], "summary")
+            self.assertEqual(v.validate_summary(_body(sm), game), [], game)
+
+
 if __name__ == "__main__":
     unittest.main()
