@@ -336,7 +336,7 @@ class Match:
         return self._arena.events
 
     def finished(self):
-        return self._stopped or self._arena.finished()
+        return self._stopped or self._result is not None or self._arena.finished()
 
     def at_decision_point(self):
         return (not self.finished() and self.tick % self.scenario.interval == 0
@@ -354,6 +354,9 @@ class Match:
                          player=player, error=f"{type(error).__name__}: {str(error)[:200]}")
 
     def apply(self, player, action):
+        """判断点でのみ、各陣営1回だけ呼べる(それ以外は RuntimeError)。"""
+        if not self.at_decision_point() or player in self._applied:
+            raise RuntimeError(f"apply は判断点で各陣営1回だけ呼べる(tick={self.tick}, player={player})")
         a = self._arena
         if self._mark is not None and self._mark[0] == player:
             _, n0, m0 = self._mark

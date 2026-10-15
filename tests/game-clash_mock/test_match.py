@@ -112,6 +112,19 @@ class MatchTests(unittest.TestCase):
         r = m.finish()
         self.assertEqual([s["tick"] for s in r.states], [0, 10])
 
+    def test_apply_outside_decision_point_raises(self):
+        m = Match("short")
+        m.apply(0, {"action": "wait"})
+        with self.assertRaises(RuntimeError):
+            m.apply(0, {"action": "wait"})  # 同じ tick・同じ陣営の2回目
+        m.apply(1, {"action": "wait"})
+        m.advance()
+        with self.assertRaises(RuntimeError):
+            m.apply(0, {"action": "wait"})  # 判断点ではない tick
+        self.assertEqual(len(m.finish().actions), 2)
+        with self.assertRaises(RuntimeError):
+            m.apply(0, {"action": "wait"})  # 終了後
+
     def test_external_stop(self):
         m = Match("basic")
         for _ in range(3):
