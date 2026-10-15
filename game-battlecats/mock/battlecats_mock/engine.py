@@ -215,7 +215,8 @@ class Match:
         return self._arena.events
 
     def finished(self):
-        return self._stopped or self._arena.finished()
+        # finish 後は返した MatchResult とリストを共有するため、以降の進行・適用を止める
+        return self._stopped or self._result is not None or self._arena.finished()
 
     def at_decision_point(self):
         return (not self.finished() and self.tick % self.scenario.interval == 0
@@ -249,7 +250,9 @@ class Match:
                 "events": a.events[n0:], "action_seq": len(a.actions) - 1}
 
     def advance(self):
-        """1tick 進め、state_interval の倍数なら snapshot する。この tick で起きたイベントを返す。"""
+        """1tick 進め、state_interval の倍数なら snapshot する。この tick で起きたイベントを返す。終了後は何もせず [] を返す。"""
+        if self.finished():
+            return []
         a = self._arena
         n = len(a.events)
         a.step()
