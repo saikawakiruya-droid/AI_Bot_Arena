@@ -109,6 +109,13 @@ class GamesTest(unittest.TestCase):
             get_live_game("battlecats").spec.make_scenario("basic"), True), battlecats_mock.Match)
         self.assertEqual(real.spec.catalog(sc), battlecats_engine.catalog(sc))
 
+    def test_reuses_play_console_definition(self):
+        """本物のゲーム定義・エンジンの一覧は play-console のものをそのまま使う(方針の一覧を二重に持たない)。"""
+        from play_console.games import ENGINES as PC_ENGINES, get_game
+        self.assertIs(get_live_game("battlecats", "real").spec, get_game("battlecats", "real"))
+        self.assertIs(get_live_game("battlecats", "mock").spec, get_game("battlecats", "mock"))
+        self.assertEqual(games.ENGINES, PC_ENGINES)
+
     def test_unknown_engine(self):
         with self.assertRaises(ValueError) as cm:
             get_live_game("clash", "real")
