@@ -157,7 +157,8 @@ class TestRender(unittest.TestCase):
 
     def test_render_contract_sample_round_trips(self):
         doc = json.loads((helpers.ROOT / "arena-interface/samples/rule_bot_battlecats.json").read_text(encoding="utf-8"))
-        plain = {"schema_version": doc["schema_version"], "game": doc["game"],
+        # ルール文は版を持たないので、変換し直した JSON は現行の版になる(古い版のサンプルも読める)
+        plain = {"schema_version": SCHEMA_VERSION, "game": doc["game"],
                  "rules": [{"when": r["when"], "do": r["do"]} for r in doc["rules"]]}
         self.assertEqual(parse_rules_ja(render_rules_ja(doc)), plain)
 
