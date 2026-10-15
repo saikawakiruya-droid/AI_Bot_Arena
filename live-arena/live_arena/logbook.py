@@ -45,7 +45,8 @@ class LogBook:
             try:
                 fn(entry)
             except Exception as e:  # 購読者の失敗で試合の記録を止めない
-                self.subscriber_errors.append(f"{type(e).__name__}: {e}")
+                with self._lock:
+                    self.subscriber_errors.append(f"{type(e).__name__}: {e}")
         return entry
 
     def since(self, seq):
