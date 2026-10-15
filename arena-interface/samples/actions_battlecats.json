@@ -1,0 +1,7 @@
+[
+  {"action": "spawn", "unit": "swordsman"},
+  {"action": "spawn", "unit": "shield"},
+  {"action": "spawn", "unit": "archer"},
+  {"action": "upgrade_income"},
+  {"action": "wait"}
+]
