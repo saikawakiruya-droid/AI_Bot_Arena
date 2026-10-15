@@ -33,6 +33,11 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 
 試合ログとリプレイの既定の保存先は `live-arena/runs/`(git 管理外)。
 
+保存されるもの(1試合ごとに `<日時>_<ゲーム>_<シナリオ>_s<シード>/`):
+
+- `match_log.jsonl`: 1行目が見出し(`type: header`、設定を含む)、続いてログの全記録(`type: entry`、判断・イベント・介入・エージェント・system)、最終行が締め(`type: footer`、サマリー・打ち切りか・判断の数と人間が関与した判断の数)。判断の記録は `data.decided_by` と `data.human_involved` で誰が決めたかが分かり、イベントの記録は `decision_id` に由来する判断の ID(行動に由来しなければ `null`)を持つ。ローカルの絶対パスは書かない。
+- `replay.jsonl`: 契約(arena-interface)のリプレイ。イベントは由来(`cause`)を含む。
+
 ## 構成
 
 | ファイル | 役割 |
@@ -51,6 +56,7 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 | `live_arena/agents.py` | エージェントの非同期呼び出し(陣営ごとのスレッド)と設定からの組み立て |
 | `live_arena/decisions.py` | 判断の確定手続き(同期・リアルタイム、エージェント・人間・承認、予約、指示メモ) |
 | `live_arena/session.py` | 1試合の判断・適用・記録・介入の束ね(ArenaSession)。判断の記録と由来つきのイベントを発生と同時にログへ書く |
+| `live_arena/store.py` | 試合ログ(`match_log.jsonl`: 見出し・全記録・締め)とリプレイ(`replay.jsonl`、契約の検証つき)の保存 |
 | `live_arena/broker.py` | リアルタイム配信の中継(SSE の接続ごとの送信・再送・状態フレームのまとめ) |
 
 ## テスト
