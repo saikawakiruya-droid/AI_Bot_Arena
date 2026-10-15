@@ -11,5 +11,6 @@
 | `agent-loop_mock/` | `agent-loop/mock/`(ダミーエージェント) | `python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"` |
 | `minecraft-world_mock/` | `minecraft-world/mock/`(表示モック) | `python -m unittest discover -s tests/minecraft-world_mock -p "test_*.py"` |
 | [play-console/](play-console/README.md) | `play-console/`(フォルダ名はノード名のまま) | `python -m unittest discover -s tests/play-console -p "test_*.py"` |
+| [runner/](runner/README.md) | `runner/`(対戦実行基盤) | `python -m unittest discover -s tests/runner -p "test_*.py"`(Docker が必要なテストは Docker が無ければ自動でスキップ) |
 
 `tools/` はテストではなく、`arena-interface/samples/` のサンプルをモックから作り直すスクリプト(`make_samples.py`)の置き場。

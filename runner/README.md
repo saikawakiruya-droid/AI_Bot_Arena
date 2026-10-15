@@ -6,7 +6,7 @@
 - 依存: `arena-interface`, `game-battlecats-mock`
 - 着手順(Wave): 3
 - テスト置き場: `tests/runner/`(プロジェクトから独立。READMEを置く)
-- 状態: 未着手(骨組みのみ)
+- 状態: 実装中(パッケージ `runner/arena_runner/`、入口 `python runner/run.py`、保存先 `runner/data/` は git 管理外)
 
 ## 役割
 対戦実行基盤。(1) sandbox: AI生成のスクリプト型ボットを隔離環境で安全に実行 (2) tournament: 複数ボットを複数の相手・マップ・乱数シードで総当たり/トーナメント対戦 (3) evaluator: 勝率などを集計し、修正前後のボットを比較して採用/却下を判定。ゲームエンジンとは arena-interface の形式だけでやり取りする
