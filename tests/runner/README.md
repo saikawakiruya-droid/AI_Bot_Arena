@@ -32,3 +32,4 @@ python -m unittest discover -s tests/runner -p "test_*.py"
 | `test_bootstrap.py` | パッケージ・下位フォルダの import、契約と両エンジンのモックの読み込み、エンジンの公開名(`run_match`・`Scenario`・`SCENARIOS`・`catalog`)、ルート探索と sys.path の重複なし、CLI の入口と起動スクリプト、保存先が git 管理外、README |
 | `test_settings.py` | 上限の既定値と絶対の上限・正の数でない/上限超過の日本語エラー、サンドボックスの設定の既定値、エンジンの割り当てと設定ファイルでの上書き・壊れた設定ファイルのエラー、版の表記(`builtin:rush@1` / `script:my_bot@3`)の読み書きと不正な表記のエラー、共有の値の型、エラーの文字列が原因と次の操作を含む |
 | `test_sandbox_protocol.py` | コンテナ実行の契約(`ContainerBackend`・`ContainerSession`・`CommandRunner`)の操作、偽の部品(`fakes.py`)が契約のすべての操作を満たすこと、本体のパッケージから偽の部品を import できないこと |
+| `test_docker_status.py` | Docker の判定の4状態(未導入・停止中・イメージ未取得・使用可能)と日本語の説明・次の操作、各コマンドの制限時間の合計が10秒以内、イメージの取得や外部への通信をしないこと、この PC の実際の状態を例外なく返すこと(Docker が無ければ未導入) |
