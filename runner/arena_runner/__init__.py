@@ -9,6 +9,7 @@ paths.add_paths()
 from .errors import (ConfigError, LimitExceededError, RunnerError,  # noqa: E402
                      SandboxUnavailableError, StoreError)
 from .settings import RunLimits, SandboxSettings  # noqa: E402
+from .service import ArenaRunner  # noqa: E402
 
-__all__ = ["RunnerError", "ConfigError", "LimitExceededError", "SandboxUnavailableError", "StoreError",
+__all__ = ["ArenaRunner", "RunnerError", "ConfigError", "LimitExceededError", "SandboxUnavailableError", "StoreError",
            "RunLimits", "SandboxSettings"]
