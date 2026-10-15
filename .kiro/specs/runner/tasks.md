@@ -141,7 +141,7 @@
   - _Requirements: 1.4, 12.1, 12.2, 12.3_
 
 - [ ] 9. 結合の検証
-- [ ] 9.1 Docker の無い環境での一連の流れを検証する
+- [x] 9.1 Docker の無い環境での一連の流れを検証する
   - テストを先に書く: Docker の判定を「未導入」にした窓口(偽のコマンド実行部品)で、AI生成スクリプトの評価が1試合も実行されずに日本語のエラーになる(実際の PC の Docker の有無に結果が左右されない)。偽のコンテナ部品を差し込んだ窓口で、登録 → 評価 → 採用 → 改良版の登録 → 再評価の流れが両ゲームで通り、組み込みボットだけの総当たりが Docker の状態にかかわらず成功する
   - runner のテスト一式を流し、Docker の実地テスト以外がすべて実行されることを確かめる
   - 完了条件: `python -m unittest discover -s tests/runner -p "test_e2e.py"` と `python -m unittest discover -s tests/runner -p "test_*.py"` が成功する
