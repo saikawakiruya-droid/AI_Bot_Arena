@@ -5,7 +5,7 @@ from typing import Optional
 from agent_mock import AgentMock
 from arena_interface.replay import write_jsonl
 
-from .games import WAIT, get_game
+from .games import ENGINE_TITLES, WAIT, get_game
 from .human import HumanBot
 from .inputs import (AutopilotInput, ChainedInput, ConsoleInput, InputContext, InputEnded, ScriptInput,
                      script_end_notice)
@@ -26,10 +26,11 @@ class SessionConfig:
     opponent: Optional[str] = None      # None ならゲームの既定の相手
     interactive: bool = True
     replay_path: Optional[str] = None
+    engine: str = "mock"                # "mock" | "real"(本物はにゃんこ型だけ)
 
 
 def _resolve(cfg):
-    game = get_game(cfg.game)
+    game = get_game(cfg.game, cfg.engine)
     scenario = game.make_scenario(cfg.scenario or game.default_scenario, cfg.seed, cfg.max_ticks)
     return game, scenario, cfg.opponent or game.default_opponent
 
@@ -55,8 +56,11 @@ def make_input(cfg, script_lines=None, autopilot=None, stream=None):
 
 
 def _start_lines(game, scenario, cfg, opponent):
+    # エンジンの行はモック以外のときだけ(モックの画面出力は従来どおり)
+    engine = [] if game.engine == "mock" else [f"エンジン: {ENGINE_TITLES.get(game.engine, game.engine)}({game.engine})"]
     return [
         f"ゲーム: {game.title}({game.name})",
+        *engine,
         f"あなたの陣営: {SIDE_NAMES[cfg.side]}({cfg.side})",
         f"相手の方針: {opponent}",
         f"シナリオ: {scenario.name}",
