@@ -36,7 +36,8 @@ def play(game, bot0, bot1, scenario="basic", seed=1):
 class RegistryTests(unittest.TestCase):
     def test_expected_bots_with_fixed_versions(self):
         for game, names in EXPECTED.items():
-            self.assertEqual(set(builtin_names(game)), names)
+            # 本物のクラクラ型の classic_* は test_clash_builtins.py で確かめる(ここでは既存の分が変わらないこと)
+            self.assertEqual({n for n in builtin_names(game) if not n.startswith("classic_")}, names)
             for name in names:
                 entry = get_builtin(game, name)
                 self.assertIsInstance(entry, BuiltinEntry)
