@@ -4,6 +4,7 @@
 - drive(): Match を手で回す(モックのテストと同じ試合ループ)
 - fingerprint(): 試合結果の指紋(イベント・状態・サマリー・行動の SHA-256)
 - RecordingBot: decide の呼び出し(観測)を記録し、決めた行動を返すボット
+- Raider / Turtle: 本物のエンジンで実際に戦う方針(座標は陣営から見た向きで決める)
 - mirror_cell() / mirror_unit() / mirror_building(): 左右反転の補助
 - unit() / building() / board(): 小さな盤面(ユニット・建物の状態とシナリオ)の組み立て
 - place_unit() / skirmish(): 本物の Arena に直接ユニットを置く・両陣営が戦う盤面を作る
@@ -59,6 +60,48 @@ class RecordingBot:
     def decide(self, obs):
         self.calls.append(copy.deepcopy(obs))
         return self.policy(obs) if self.policy is not None else dict(WAIT)
+
+
+class Raider:
+    """兵舎を建て、兵士を訓練して前線へ出撃させる方針(行動はできる範囲だけ出す)。"""
+
+    def __call__(self, obs):
+        p, w = obs["player"], obs["map"]["width"]
+        mine = {b["type"] for b in obs["my_buildings"]}
+        if "barracks" not in mine:
+            if obs["money"] >= 120:
+                return {"action": "build", "building": "barracks", "x": 3 if p == 0 else w - 4, "y": 3}
+            return dict(WAIT)
+        for kind in ("archer", "soldier"):
+            if obs["trained_units"][kind] > 0:
+                return {"action": "deploy", "unit": kind, "x": w // 2 - 1 if p == 0 else w // 2, "y": 6}
+        army = len(obs["my_units"]) + obs["trained"] + len(obs["training"])
+        if army < 10 and len(obs["training"]) < 2 and obs["money"] >= 50:
+            return {"action": "train", "unit": "archer" if obs["tick"] % 20 == 0 else "soldier"}
+        return dict(WAIT)
+
+
+class Turtle:
+    """防衛塔と鉱山を前に建て、兵舎で弓兵を訓練して出撃させる方針(行動はできる範囲だけ出す)。"""
+
+    def __call__(self, obs):
+        p, w = obs["player"], obs["map"]["width"]
+
+        def x(v):
+            return v if p == 0 else w - 1 - v
+        kinds = [b["type"] for b in obs["my_buildings"]]
+        plan = (("tower", 6, 5, 100), ("mine", 2, 2, 80), ("barracks", 3, 9, 120), ("tower", 6, 8, 100))
+        for i, (kind, bx, by, cost) in enumerate(plan):
+            if kinds.count(kind) < sum(k[0] == kind for k in plan[:i + 1]):   # 計画のこの建物がまだ無い
+                if obs["money"] >= cost:
+                    return {"action": "build", "building": kind, "x": x(bx), "y": by}
+                return dict(WAIT)
+        if obs["trained_units"]["archer"] > 0:
+            return {"action": "deploy", "unit": "archer", "x": x(7), "y": 6 + obs["tick"] % 3}
+        army = len(obs["my_units"]) + obs["trained"] + len(obs["training"])
+        if army < 10 and not obs["training"] and obs["money"] >= 50:
+            return {"action": "train", "unit": "archer"}
+        return dict(WAIT)
 
 
 # --- 左右反転 ---

@@ -6,7 +6,7 @@ import dataclasses
 import unittest
 
 import helpers  # noqa: F401  sys.path の設定
-from helpers import WAIT, drive, fingerprint
+from helpers import WAIT, Raider, drive, fingerprint
 
 from agent_mock import AgentMock, Faults, FixedPolicy, RandomPolicy  # noqa: E402
 from arena_interface import validate as v  # noqa: E402
@@ -15,25 +15,6 @@ from clash_engine import Match, MatchResult, SCENARIOS, Scenario, catalog, run_m
 
 BARRACKS = {"action": "build", "building": "barracks", "x": 3, "y": 3}
 TRAIN = {"action": "train", "unit": "soldier"}
-
-
-class Raider:
-    """兵舎を建て、兵士を訓練して前線へ出撃させる方針(行動はできる範囲だけ出す)。"""
-
-    def __call__(self, obs):
-        p, w = obs["player"], obs["map"]["width"]
-        mine = {b["type"] for b in obs["my_buildings"]}
-        if "barracks" not in mine:
-            if obs["money"] >= 120:
-                return {"action": "build", "building": "barracks", "x": 3 if p == 0 else w - 4, "y": 3}
-            return dict(WAIT)
-        for kind in ("archer", "soldier"):
-            if obs["trained_units"][kind] > 0:
-                return {"action": "deploy", "unit": kind, "x": w // 2 - 1 if p == 0 else w // 2, "y": 6}
-        army = len(obs["my_units"]) + obs["trained"] + len(obs["training"])
-        if army < 10 and len(obs["training"]) < 2 and obs["money"] >= 50:
-            return {"action": "train", "unit": "archer" if obs["tick"] % 20 == 0 else "soldier"}
-        return dict(WAIT)
 
 
 def bot_pairs():
