@@ -172,7 +172,7 @@
   - _Boundary: RunnerBuiltins_
   - _Depends: 4.2_
 
-- [ ] 6. 全体の回帰確認とノードの README の更新
+- [x] 6. 全体の回帰確認とノードの README の更新
   - `game-clash/README.md` を、本物のエンジン・ボット・変換コマンド・エンジンの選択・ルール文の座標(先手視点)・サマリー指標と破壊率の意味がモックと異なること・調整後のルールの値・状態(本実装済み)で更新する
   - 完了条件: `python -m unittest discover -s tests/game-clash -p "test_*.py"`、`python -m unittest discover -s tests/arena-interface -p "test_*.py"`、`python -m unittest discover -s tests/game-clash_mock -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/live-arena -p "test_*.py"`、`python -m unittest discover -s tests/runner -p "test_*.py"` がすべて成功する
   - _Requirements: 11.6, 16.4, 17.3_
