@@ -1,8 +1,9 @@
-"""リポジトリのルートを探し、契約・モック・ダミーエージェントのフォルダを sys.path に足す。"""
+"""リポジトリのルートを探し、契約・モック・本物のエンジン・ダミーエージェントのフォルダを sys.path に足す。"""
 import pathlib
 import sys
 
-NODE_DIRS = ("arena-interface", "game-battlecats", "game-battlecats/mock", "game-clash/mock", "agent-loop/mock")
+NODE_DIRS = ("arena-interface", "game-battlecats", "game-battlecats/mock", "game-clash",
+             "game-clash/mock", "agent-loop/mock")
 
 
 def find_root():

@@ -3,7 +3,7 @@
 - 階層: 子(ルート `AI_Bot_Arena` の配下)
 - フォルダ: `play-console/`
 - spec名: `play-console`(`.kiro/specs/play-console/`)
-- 依存: `arena-interface`(契約)、`game-battlecats/mock`、`game-clash/mock`(モックエンジン)、`agent-loop/mock`(相手のダミーエージェント)、`game-battlecats`(本物のにゃんこ型エンジン `battlecats_engine` と既定のボット `battlecats_bots`。`--engine real` のときだけ読み込む)。標準ライブラリだけで動く
+- 依存: `arena-interface`(契約)、`game-battlecats/mock`、`game-clash/mock`(モックエンジン)、`agent-loop/mock`(相手のダミーエージェント)、`game-battlecats`(本物のにゃんこ型エンジン `battlecats_engine` と既定のボット `battlecats_bots`)、`game-clash`(本物のクラクラ型エンジン `clash_engine` と既定のボット `clash_bots`)。本物は `--engine real` のときだけ読み込む。標準ライブラリだけで動く
 - テスト置き場: `tests/play-console/`(プロジェクトから独立。README あり)
 
 ## 役割
@@ -29,12 +29,12 @@ python play-console/play.py clash --side 1
 | オプション | 意味 | 既定値 |
 |---|---|---|
 | `battlecats` / `clash` | 遊ぶゲーム(必須) | - |
-| `--engine mock` / `--engine real` | エンジン。`mock`=モック、`real`=本物(にゃんこ型だけ。[エンジンの選択](#エンジンの選択)) | `mock` |
+| `--engine mock` / `--engine real` | エンジン。`mock`=モック、`real`=本物(両ゲーム。[エンジンの選択](#エンジンの選択)) | `mock` |
 | `--side 0` / `--side 1` | 自分の陣営(0=先手、1=後手) | `0` |
 | `--scenario NAME` | シナリオ。battlecats: `basic` / `short` / `decisive`、clash: `basic` / `short` / `wide` | `basic` |
 | `--seed N` | 乱数シード | シナリオの値 |
 | `--max-ticks N` | 最大tick数(1以上) | シナリオの値 |
-| `--opponent NAME` | 相手の方針。battlecats: `threshold` / `random` / `spawn` / `wait`(`--engine real` では既定のボット `rush` / `tank` / `eco` / `counter` / `rule_sample` も)、clash: `script` / `random` / `wait` | battlecats `threshold`(`--engine real` では `counter`)、clash `script` |
+| `--opponent NAME` | 相手の方針。battlecats: `threshold` / `random` / `spawn` / `wait`(`--engine real` では既定のボット `rush` / `tank` / `eco` / `counter` / `rule_sample` も)、clash: `script` / `random` / `wait`(`--engine real` では既定のボット `rush` / `turtle` / `eco` / `balanced` / `rule_sample` も) | battlecats `threshold`(`--engine real` では `counter`)、clash `script`(`--engine real` では `balanced`) |
 | `--script FILE` | 入力スクリプト(UTF-8、1行に1入力)。指定すると疑似プレイ | なし |
 | `--autopilot NAME` | 自動操縦の方針(`--opponent` と同じ名前)。指定すると疑似プレイ | なし |
 | `--transcript FILE` | プレイ記録(画面に出したのと同じ内容、UTF-8・改行 LF)の保存先 | なし |
@@ -55,7 +55,19 @@ python play-console/play.py battlecats --engine real --opponent eco --autopilot 
 - 本物のエンジンでは、ユニットは射程内の敵ユニットを攻撃し、敵がいなければ前進し、相手の基地が射程に入れば基地を攻撃する(攻撃間隔はユニットごと)。同じ種類のユニットには召喚の待ち時間(クールタイム)がある。ヘルプ(`help`)の「ルールの要点」とユニットの性能は、カタログに攻撃間隔と射程があるとき本物のルールの説明になる
 - 開始時に「エンジン: 本物(real)」の行が出る。状態の行には、待ち時間が残っているユニットだけ「召喚待ち 剣士あと5tick」のように出る
 - 相手・自動操縦の方針に、モックと同じ4つに加えて既定のボット(`rush`・`tank`・`eco`・`counter`・`rule_sample`)を選べる。既定の相手は `counter`
-- クラクラ型には本物のエンジンが無いので、`clash --engine real` は「エンジン「real」は クラクラ型 にはありません。選べる値: mock」と表示して終了コード 2 で終わる
+
+クラクラ型も `--engine real` で本物のエンジン(`game-clash/clash_engine`)で遊べる。
+
+```
+python play-console/play.py clash --engine real
+python play-console/play.py clash --engine real --opponent turtle --autopilot rush --max-ticks 200
+```
+
+- 本物のクラクラ型では、兵舎(`build barracks <x> <y>`)が無いと訓練できず、訓練には時間がかかる。建物ごとにレベルごとの強化費用があり、建物の数はタウンホールのレベルで上限が決まる。ユニットは壁を壊すか回り込んで進み、ユニット同士も戦う。時間切れは壁を除く破壊率で勝敗が決まる。ヘルプ(`help`)の「無効になる条件」「ルールの要点」は、カタログの建物にレベルごとの値があるとき、これらの説明と値(建物ごとの強化費用、訓練時間、今のタウンホールのレベルでの建物数の上限など)になる
+- 盤面に地形(`#`、通れず建てられない)と兵舎(`B`/`b`)が描かれ、凡例にも載る。操作一覧は建設に兵舎が加わるので番号がずれる(1〜4 建設、5 強化、6〜7 訓練、8〜9 出撃、10 待機)
+- 無効な理由に「兵舎がありません」「この建物は今のタウンホールのレベルではこれ以上建てられません(上限 1)」が出る。強化の資金不足とユニット数の上限も、本物の値(建物ごとの強化費用、タウンホールのレベルのユニット数の上限)で補足する
+- 相手・自動操縦の方針に、モックと同じ3つに加えて既定のボット(`rush`・`turtle`・`eco`・`balanced`・`rule_sample`)を選べる。既定の相手は `balanced`
+- `--engine` を付けないクラクラ型はモックのまま(画面出力・試合結果・実例のプレイ記録は変わらない)
 
 ### 対話モード
 
@@ -128,11 +140,11 @@ python play-console/play.py clash --script my_input.txt --autopilot script --tra
 ### 盤面の記号
 
 - にゃんこ型: 1行のレーン。左端が先手の基地、右端が後手の基地(1文字=2マス)。大文字=あなた、小文字=相手。`S`=剣士 `D`=盾兵 `A`=弓兵 `*`=同じ列に2体以上 `.`=空き
-- クラクラ型: 上の目盛りが x(2行で十の位・一の位)、左の目盛りが y。大文字=あなた、小文字=相手。`H`=タウンホール `T`=防衛塔 `M`=鉱山 `W`=壁 `S`=兵士 `A`=弓兵 `*`=重なり(`B`=兵舎 は兵舎のあるエンジンのときだけ凡例に載る)。`.`=あなたが建設できる空きマス、`,`=それ以外の空きマス
+- クラクラ型: 上の目盛りが x(2行で十の位・一の位)、左の目盛りが y。大文字=あなた、小文字=相手。`H`=タウンホール `T`=防衛塔 `M`=鉱山 `W`=壁 `S`=兵士 `A`=弓兵 `*`=重なり(`B`=兵舎 は兵舎のあるエンジン、`#`=地形 は地形のあるエンジン(本物)のときだけ凡例に載る)。`.`=あなたが建設できる空きマス、`,`=それ以外の空きマス
 
 ## 操作一覧
 
-コストはエンジンが公開するカタログ(`battlecats_mock.catalog()`、`clash_mock.catalog()`、`--engine real` では `battlecats_engine.catalog()`)の値。画面の操作一覧とヘルプも同じ値から作る。
+コストはエンジンが公開するカタログ(`battlecats_mock.catalog()`、`clash_mock.catalog()`、`--engine real` では `battlecats_engine.catalog()`・`clash_engine.catalog()`)の値。画面の操作一覧とヘルプも同じ値から作る。
 
 ### にゃんこ型(battlecats)
 
