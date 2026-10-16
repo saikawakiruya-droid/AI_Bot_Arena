@@ -2,7 +2,7 @@
 
 - 試合の設定にエンジン名(省略時はモック)。エンジンを指定しない設定は従来どおりモックで結果が変わらない。
 - 本物のエンジン(battlecats_engine)を指定した試合は本物で進み、同期・全員エージェントで本物の run_match と同じ結果。
-- 無いエンジン名(クラクラ型の real など)は日本語の理由と選べる値つきで拒否する。
+- 無いエンジン名は日本語の理由と選べる値つきで拒否する(クラクラ型の real は game-clash-classic 5.2 から選べる)。
 - 選択肢の一覧(/api/options)にゲームごとのエンジンとエンジンごとの方針(既定のボットを含む)が出る。
 - 開始画面にエンジンの選択があり、ダメージページが本物のユニット同士の攻撃(攻撃者と対象の ID)を表示できる。
 """
@@ -82,10 +82,11 @@ class ConfigEngineTest(unittest.TestCase):
 
     def test_unknown_engine_rejected(self):
         with self.assertRaises(ConfigError) as cm:
-            parse_match_config(doc(game="clash", engine="real"))
+            parse_match_config(doc(game="clash", engine="zzz"))
         msg = str(cm.exception)
-        for w in ("エンジン", "real", "クラクラ型", "選べる値: mock"):
+        for w in ("エンジン", "zzz", "クラクラ型", "選べる値: mock, real"):
             self.assertIn(w, msg)
+        self.assertEqual(parse_match_config(doc(game="clash", engine="real")).engine, "real")   # クラクラ型の本物は選べる
         with self.assertRaises(ConfigError) as cm:
             parse_match_config(doc(engine="zzz"))
         self.assertIn("選べる値: mock, real", str(cm.exception))
@@ -118,8 +119,8 @@ class GamesTest(unittest.TestCase):
 
     def test_unknown_engine(self):
         with self.assertRaises(ValueError) as cm:
-            get_live_game("clash", "real")
-        self.assertIn("選べる値: mock", str(cm.exception))
+            get_live_game("clash", "zzz")
+        self.assertIn("選べる値: mock, real", str(cm.exception))
 
     def test_options_list_engines_and_policies(self):
         opts = list_options()
@@ -127,13 +128,13 @@ class GamesTest(unittest.TestCase):
         bc, cl = by["battlecats"], by["clash"]
         self.assertEqual(bc["engines"], ["mock", "real"])
         self.assertEqual(bc["default_engine"], "mock")
-        self.assertEqual(cl["engines"], ["mock"])
+        self.assertEqual(cl["engines"], ["mock", "real"])   # クラクラ型の本物(game-clash-classic 5.2)
         self.assertEqual(bc["policies"], bc["policies_by_engine"]["mock"])     # 従来の項目はモックのまま
         real = bc["policies_by_engine"]["real"]
         for name in ("threshold", "random", "spawn", "wait", *PRESETS):
             self.assertIn(name, real)
         self.assertEqual(bc["default_policy_by_engine"], {"mock": "threshold", "real": "counter"})
-        self.assertEqual(set(cl["policies_by_engine"]), {"mock"})
+        self.assertEqual(set(cl["policies_by_engine"]), {"mock", "real"})
         json.dumps(opts)
 
 
@@ -183,9 +184,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.h.get_json("/api/state")[1]["engine"], "mock")
 
     def test_unknown_engine_400(self):
-        status, body = self.h.post_json("/api/match", doc(game="clash", engine="real"))
+        status, body = self.h.post_json("/api/match", doc(game="clash", engine="zzz"))
         self.assertEqual(status, 400, body)
-        self.assertIn("選べる値: mock", body["error"])
+        self.assertIn("選べる値: mock, real", body["error"])
 
     def test_options(self):
         self.assertEqual(self.h.get_json("/api/options")[1], games.list_options())
