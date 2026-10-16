@@ -77,7 +77,7 @@
   - _Boundary: Arena_
   - _Depends: 1.2, 2.1, 2.3_
 
-- [ ] 2.7 tick の進行・状態ログ・勝敗・サマリーをつなぐ
+- [x] 2.7 tick の進行・状態ログ・勝敗・サマリーをつなぐ
   - 1tick の処理(収入 → 訓練 → 待ち → 戦闘 → 撃破と破壊 → 移動)で、戦闘の記録を契約のイベント(攻撃・破壊・撃破に攻撃者と対象のID、由来オンなら攻撃者の生成元の行動番号)と指標・破壊率に変える
   - テストを先に書く: タウンホールのHPが0以下で終了し相手が勝つ、両方が同じtickなら引き分け、最大tickでは相手の破壊率が高い方が勝ち同じなら引き分け、打ち切りでは打ち切った時点で同じ規則、破壊率と終わり方がサマリーと試合終了の記録に残る、状態ログが開始・間隔ごと・終了に並び各記録が契約の検証を通る(資金・タウンホールのHP・全ユニット・全建物とレベル)、サマリーの与ダメージ・撃破数・破壊数がイベントの合計と一致し、必須項目と追加指標が契約の検証を通る
   - 完了条件: `python -m unittest discover -s tests/game-clash -p "test_observation_state.py"`、`python -m unittest discover -s tests/game-clash -p "test_metrics.py"`、`python -m unittest discover -s tests/game-clash -p "test_combat.py"` が成功する

@@ -1,10 +1,14 @@
-"""サマリーの追加指標と破壊率のテスト(要件 7.3, 7.4, 11.4, 11.5、設計 Metrics)。"""
+"""サマリーの追加指標・破壊率・勝敗と終わり方のテスト(要件 7.1〜7.5, 11.3〜11.5、設計 Metrics・Arena)。"""
+import dataclasses
 import unittest
 from fractions import Fraction
 
 import helpers  # sys.path の設定
+from helpers import place_unit, skirmish
 
-from arena_interface.validate import END_REASONS, SUMMARY_PAIR_INTS, validate_summary_metrics  # noqa: E402
+from arena_interface.validate import (END_REASONS, SUMMARY_PAIR_INTS, validate_event, validate_summary,  # noqa: E402
+                                      validate_summary_metrics)
+from clash_engine.arena import Arena  # noqa: E402
 from clash_engine import metrics, rules  # noqa: E402
 from clash_engine.metrics import DestructionLedger, MetricsRecorder  # noqa: E402
 
@@ -170,6 +174,176 @@ class TestDestructionLedger(unittest.TestCase):
 class TestModule(unittest.TestCase):
     def test_end_reasons_match_contract(self):
         self.assertEqual(metrics.END_REASONS, END_REASONS)
+
+
+REQUIRED = ("schema_version", "game", "winner", "ticks", "seed", "destruction_pct", "money", "action_count",
+            "invalid_actions", "invalid_action_rate", "damage_dealt")
+
+
+def match_end(a):
+    ends = [e for e in a.events if e["event"] == "match_end"]
+    assert len(ends) == 1, ends
+    return ends[0]
+
+
+def siege(a, attacker):
+    """attacker の兵士を相手のタウンホールの隣に置く。"""
+    th = a.town_hall(1 - attacker)
+    return place_unit(a, attacker, "soldier", th.x + (-1 if attacker == 0 else 1), th.y)
+
+
+class TestOutcome(unittest.TestCase):
+    def test_town_hall_destroyed_ends_and_other_wins(self):
+        for loser in (0, 1):
+            a = Arena("basic")
+            a.town_hall(loser).hp = 5
+            siege(a, 1 - loser)
+            a.step()
+            self.assertTrue(a.finished())
+            self.assertEqual(a.tick, 1)
+            self.assertEqual(a.winner(), 1 - loser)
+            self.assertEqual(a.end_reason(), "base_destroyed")
+            self.assertEqual(a.town_hall(loser).hp, 0)
+            ev = [e for e in a.events if e["event"] == "destroyed"]
+            self.assertEqual([(e["player"], e["building"], e["id"]) for e in ev],
+                             [(1 - loser, "town_hall", a.town_hall(loser).id)])
+
+    def test_both_town_halls_same_tick_is_draw(self):
+        a = Arena("basic")
+        for p in (0, 1):
+            a.town_hall(p).hp = 5
+            siege(a, p)
+        a.step()
+        self.assertTrue(a.finished())
+        self.assertIsNone(a.winner())
+        self.assertEqual(a.end_reason(), "base_destroyed")
+
+    def test_max_ticks_higher_enemy_destruction_wins(self):
+        for attacker in (0, 1):
+            a = Arena(dataclasses.replace(rules.SCENARIOS["basic"], max_ticks=4))
+            siege(a, attacker)
+            while not a.finished():
+                a.step()
+            self.assertEqual(a.tick, 4)
+            self.assertEqual(a.end_reason(), "max_ticks")
+            self.assertEqual(a.winner(), attacker)
+            summ = a.close("max_ticks")
+            self.assertGreater(summ["destruction_pct"][1 - attacker], 0)
+            self.assertEqual(summ["destruction_pct"][attacker], 0.0)
+
+    def test_max_ticks_same_destruction_is_draw(self):
+        a = Arena("short")
+        while not a.finished():
+            a.step()
+        self.assertEqual((a.tick, a.end_reason(), a.winner()), (20, "max_ticks", None))
+
+    def test_winner_compares_unrounded_ratios(self):
+        a = Arena("basic")
+        a.ledger.max_hp = [3000, 3000]
+        a.ledger.lost_hp = [1, 1]
+        self.assertIsNone(a.winner())
+        a.ledger.lost_hp = [3, 2]     # 丸めるとどちらも 0.1%
+        self.assertEqual(a.ledger.pct(), [0.1, 0.1])
+        self.assertEqual(a.winner(), 1)
+        a.ledger.lost_hp = [2, 3]
+        self.assertEqual(a.winner(), 0)
+
+    def test_stopped_uses_same_rule_at_that_moment(self):
+        a = Arena("basic")
+        siege(a, 1)
+        for _ in range(3):
+            a.step()
+        summ = a.close("stopped", stopped_by=1)
+        self.assertEqual(summ["winner"], 1)
+        self.assertEqual(summ["end_reason"], "stopped")
+        end = match_end(a)
+        self.assertEqual((end["winner"], end["ticks"], end["end_reason"], end["stopped_by"]), (1, 3, "stopped", 1))
+        self.assertEqual(end["destruction_pct"], summ["destruction_pct"])
+
+    def test_aborted(self):
+        a = Arena("basic")
+        a.step()
+        summ = a.close("aborted", aborted=True)
+        self.assertEqual((summ["winner"], summ["end_reason"]), (None, "aborted"))
+        end = match_end(a)
+        self.assertIs(end["aborted"], True)
+        self.assertNotIn("stopped_by", end)
+
+    def test_match_end_records_destruction_and_end_reason(self):
+        a = Arena("basic")
+        a.town_hall(1).hp = 5
+        siege(a, 0)
+        a.step()
+        summ = a.close(a.end_reason())
+        end = match_end(a)
+        self.assertEqual(end["tick"], 1)
+        self.assertEqual((end["winner"], end["ticks"], end["end_reason"]), (0, 1, "base_destroyed"))
+        self.assertEqual(end["destruction_pct"], summ["destruction_pct"])
+        self.assertEqual(validate_event(end, "clash"), [])
+
+
+class TestSummary(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        a = skirmish()
+        a.act(0, {"action": "build", "building": "tower", "x": 99, "y": 0})       # 無効(範囲外)
+        a.act(1, {"action": "train", "unit": "soldier"})                          # 無効(兵舎なし)
+        for x, y in ((14, 9), (13, 10), (14, 10)):                                # 陣営1 の鉱山の脇に別働隊
+            place_unit(a, 0, "soldier", x, y)
+        while not a.finished():
+            a.step()
+        cls.a = a
+        cls.summ = a.close(a.end_reason())
+
+    def events(self, kind):
+        return [e for e in self.a.events if e["event"] == kind]
+
+    def test_passes_contract_with_required_and_extras(self):
+        self.assertEqual(validate_summary(self.summ, "clash"), [])
+        self.assertEqual(validate_summary_metrics(self.summ, "clash"), [])
+        for k in REQUIRED + tuple(SUMMARY_PAIR_INTS) + ("resource_efficiency", "invalid_reasons", "unit_stats",
+                                                        "end_reason"):
+            self.assertIn(k, self.summ)
+        self.assertEqual((self.summ["game"], self.summ["seed"], self.summ["ticks"]), ("clash", 1, self.a.tick))
+        self.assertEqual(self.summ["money"], self.a.money)
+        self.assertEqual(self.summ["destruction_pct"], self.a.ledger.pct())
+
+    def test_actions_counted(self):
+        self.assertEqual(self.summ["action_count"], len(self.a.actions))
+        self.assertEqual(self.summ["invalid_actions"], 2)
+        self.assertEqual(self.summ["invalid_action_rate"], round(2 / len(self.a.actions), 4))
+        self.assertEqual(self.summ["invalid_reasons"], [{"out_of_bounds": 1}, {"no_barracks": 1}])
+
+    def test_damage_matches_hit_events(self):
+        hits = self.events("hit")
+        self.assertTrue(hits)
+        for p in (0, 1):
+            mine = [e for e in hits if e["player"] == p]
+            self.assertEqual(self.summ["damage_dealt"][p], sum(e["damage"] for e in mine))
+            self.assertEqual(self.summ["base_damage_dealt"][p],
+                             sum(e["damage"] for e in mine if e["target"] == "building"))
+            self.assertEqual(self.summ["unit_damage_dealt"][p],
+                             sum(e["damage"] for e in mine if e["target"] == "unit"))
+
+    def test_kills_and_destroyed_match_events(self):
+        deaths = self.events("death")
+        self.assertTrue(deaths)
+        self.assertTrue(self.events("destroyed"))
+        for p in (0, 1):
+            self.assertEqual(self.summ["units_lost"][p], sum(e["player"] == p for e in deaths))
+            self.assertEqual(self.summ["kills"][p], sum(e["player"] != p for e in deaths))
+            self.assertEqual(self.summ["buildings_destroyed"][p],
+                             sum(e["player"] == p for e in self.events("destroyed")))
+        self.assertEqual(self.summ["units_spawned"], [sum(e["player"] == p for e in self.events("deploy"))
+                                                      for p in (0, 1)])
+
+    def test_money_spent_matches_valid_actions(self):
+        costs = {"tower": 100, "mine": 80, "wall": 15}
+        self.assertEqual(self.summ["money_spent"], [sum(costs.values())] * 2)
+
+    def test_all_events_pass_contract(self):
+        for e in self.a.events:
+            self.assertEqual(validate_event(e, "clash"), [], e)
 
 
 if __name__ == "__main__":

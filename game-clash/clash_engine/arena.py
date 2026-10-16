@@ -1,8 +1,11 @@
-"""試合の状態、観測、行動の判定(要件 3.1〜3.5, 3.7, 4.1, 4.3〜4.7, 9.1, 9.3, 10.1, 10.2, 10.5、設計 Arena)。
+"""試合の状態、観測、行動の判定、tick の進行・状態ログ・勝敗・サマリー
+(要件 1.7, 3.1〜3.7, 4.1〜4.7, 6.3, 6.4, 7.1〜7.5, 8.1, 9.1, 9.3, 10.1〜10.5, 11.1〜11.4、設計 Arena)。
 
 行動が実行できるかの判定はここだけが持つ(ボット側の can_execute は観測とカタログからの写し)。
 乱数は random.Random(scenario.seed) の1本だけを持ち、戦闘だけが使う。
-tick の進行・状態ログ・勝敗・サマリーは後のタスク(2.7)で足す。
+
+1tick(step): tick を1進める → 収入 → 訓練の列 → 待ちの減少 → 戦闘(攻撃・撃破と破壊・移動)
+→ 戦闘の記録をイベントと指標・破壊率に変える → state_interval の倍数なら状態を記録。
 
 行動の判定順(最初に当てはまった理由で無効):
   共通: 契約の形式 → 形式の誤りはモックと同じ規則(行動が辞書でなければ待機として記録)
@@ -13,9 +16,10 @@ tick の進行・状態ログ・勝敗・サマリーは後のタスク(2.7)で�
 """
 import random
 
+from arena_interface import SCHEMA_VERSION
 from arena_interface.validate import validate_action
 
-from . import economy, grid, rules
+from . import combat, economy, grid, rules
 from .economy import TrainingQueue
 from .metrics import DestructionLedger, MetricsRecorder
 from .state import BuildingState, UnitState
@@ -56,6 +60,7 @@ class Arena:
             x, y = grid.town_hall_position(self.sc, p)
             b = self._add_building(p, "town_hall", x, y, None)
             self.ledger.on_built(p, b.type, b.hp)
+        self.snapshot()  # 開始時の状態
 
     @property
     def scenario(self):
@@ -209,3 +214,101 @@ class Arena:
         self.metrics.on_deploy(player, kind)
         self.log("deploy", {"action_seq": seq, "unit_id": u.id}, player=player, unit=kind, id=u.id, x=u.x, y=u.y)
         return None
+
+    # --- tick の進行 ---
+
+    def step(self):
+        """1tick 進める。state_interval の倍数の tick なら状態を記録する。"""
+        self.tick += 1
+        if self.tick % rules.INCOME_EVERY == 0:
+            for p in (0, 1):
+                before = self.money[p]
+                self.money[p] = economy.apply_income(before, economy.income_of(self.buildings_of(p)),
+                                                     self.town_hall(p).level)
+                if self.money[p] > before:
+                    self.metrics.on_income(p, self.money[p] - before)
+        for p in (0, 1):
+            for e in self.queues[p].advance(economy.training_slots_of(self.buildings_of(p))):
+                self.trained[p][e.unit] += 1
+        combat.tick_waits(self)
+        for r in combat.resolve_tick(self, self.rng):
+            self._record(r)
+        if self.tick % self.sc.state_interval == 0:
+            self.snapshot()
+
+    def _record(self, r):
+        """戦闘の記録の素を契約のイベントと指標・破壊率に変える。由来は攻撃者(撃破者・破壊者)の生成元の行動。"""
+        cause = None
+        if r.attacker_id is not None:
+            cause = {"action_seq": r.attacker_origin, f"{r.attacker_kind}_id": r.attacker_id}
+        if r.kind == "hit":
+            self.metrics.on_hit(r.attacker_owner, r.attacker_type, r.attacker_kind, r.target_owner, r.target_kind,
+                                r.target_type, r.damage)
+            if r.target_kind == "building":
+                self.ledger.on_damaged(r.target_owner, r.target_type, r.damage)
+            self.log("hit", cause, player=r.attacker_owner, target_player=r.target_owner, damage=r.damage,
+                     target_id=r.target_id, id=r.attacker_id, attacker=r.attacker_kind, target=r.target_kind,
+                     **{r.attacker_kind: r.attacker_type})
+        elif r.kind == "death":   # HP は攻撃でしか減らないので、撃破者は必ずいる
+            self.metrics.on_death(r.target_owner, r.target_type, r.attacker_owner, r.attacker_type, r.attacker_kind)
+            self.log("death", cause, player=r.target_owner, unit=r.target_type, id=r.target_id,
+                     killer_id=r.attacker_id)
+        else:
+            self.metrics.on_destroyed(r.target_owner, r.target_type, r.attacker_owner)
+            self.log("destroyed", cause, player=r.attacker_owner, building=r.target_type, id=r.target_id,
+                     owner=r.target_owner, killer_id=r.attacker_id)
+
+    # --- 状態ログ・勝敗・サマリー ---
+
+    def snapshot(self):
+        """状態の記録を1件足す(両陣営の資金・収入・タウンホールのHP・訓練済みの数と全ユニット・全建物、ID 昇順)。"""
+        self.states.append({
+            "tick": self.tick, "money": list(self.money),
+            "base_hp": [self.town_hall(0).hp, self.town_hall(1).hp],
+            "income": [economy.income_of(self.buildings_of(p)) for p in (0, 1)],
+            "units": [{"id": u.id, "owner": u.owner, "type": u.type, "x": u.x, "y": u.y, "hp": u.hp}
+                      for u in sorted(self.units, key=lambda u: u.id)],
+            "buildings": [{"id": b.id, "owner": b.owner, "type": b.type, "x": b.x, "y": b.y, "hp": b.hp,
+                           "level": b.level} for b in sorted(self.buildings, key=lambda b: b.id)],
+            "trained_units": [dict(self.trained[0]), dict(self.trained[1])],
+        })
+
+    def _fallen(self):
+        return [self.town_hall(p).hp <= 0 for p in (0, 1)]
+
+    def finished(self):
+        return self.tick >= self.sc.max_ticks or any(self._fallen())
+
+    def end_reason(self):
+        """自然な終わり方(タウンホールの破壊か最大tick)。"""
+        return "base_destroyed" if any(self._fallen()) else "max_ticks"
+
+    def winner(self):
+        """タウンホールが0以下の陣営が1つならもう一方、両方なら None。どちらも残れば相手を多く壊した方(同じなら None)。"""
+        fallen = self._fallen()
+        if fallen[0] and fallen[1]:
+            return None
+        if fallen[0] or fallen[1]:
+            return 1 if fallen[0] else 0
+        r0, r1 = self.ledger.ratio(0), self.ledger.ratio(1)
+        return None if r0 == r1 else (0 if r1 > r0 else 1)
+
+    def summary(self, end_reason):
+        """契約の必須項目と追加指標。"""
+        n = len(self.actions)
+        bad = sum(not a["valid"] for a in self.actions)
+        return {"schema_version": SCHEMA_VERSION, "game": "clash", "winner": self.winner(), "ticks": self.tick,
+                "seed": self.sc.seed, "destruction_pct": self.ledger.pct(), "money": list(self.money),
+                "action_count": n, "invalid_actions": bad, "invalid_action_rate": round(bad / n, 4) if n else 0.0,
+                "damage_dealt": self.metrics.damage_dealt(), **self.metrics.extras(end_reason)}
+
+    def close(self, end_reason, **extra):
+        """終了時の状態の記録(最後の記録と tick が違うとき)・サマリー・match_end を記録し、サマリーを返す。
+        extra は match_end に足す項目(stopped_by / aborted)。
+        """
+        if self.states[-1]["tick"] != self.tick:
+            self.snapshot()
+        summ = self.summary(end_reason)
+        self.log("match_end", {"action_seq": None}, winner=summ["winner"], ticks=summ["ticks"],
+                 destruction_pct=summ["destruction_pct"], end_reason=end_reason, **extra)
+        return summ

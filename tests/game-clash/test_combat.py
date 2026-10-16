@@ -1,7 +1,8 @@
-"""1tick の戦闘と移動のテスト(要件 5.1〜5.7, 6.1〜6.5, 8.1, 11.2, 11.5、設計 Combat)。
+"""1tick の戦闘と移動のテスト(要件 5.1〜5.7, 6.1〜6.5, 8.1, 11.1, 11.2, 11.5、設計 Combat・Arena)。
 
 目標の優先・同時解決・壁の破壊・移動・撃破と破壊・防衛塔・揺らぎ・決定性・左右対称。
 待ちの減少は呼び出し側(Arena)の役目なので、ここでは combat.tick_waits で同じことをする。
+TestArenaStep は Arena.step の1tick の順序と、戦闘の記録から契約のイベント(由来つき)への変換を確かめる。
 """
 import copy
 import random
@@ -9,9 +10,10 @@ import unittest
 from unittest import mock
 
 import helpers  # sys.path の設定
-from helpers import board, building, mirror_building, mirror_unit, unit
+from helpers import board, building, mirror_building, mirror_unit, place_unit, skirmish, unit
 
 from clash_engine import combat, rules  # noqa: E402
+from clash_engine.arena import Arena  # noqa: E402
 
 
 def run(w, rng, n=1):
@@ -277,6 +279,129 @@ class TestMirror(unittest.TestCase):
                                  [(r.kind, r.attacker_id, r.target_id, r.damage, 1 - r.attacker_owner) for r in rb], t)
                 self.assertEqual([mirror_unit(width, u) for u in a.units], b.units, t)
                 self.assertEqual([mirror_building(width, x) for x in a.buildings], b.buildings, t)
+
+
+class TestArenaStep(unittest.TestCase):
+    """Arena.step: 収入 → 訓練 → 待ち → 戦闘 → 撃破と破壊 → 移動 と、戦闘の記録のイベント化。"""
+
+    def test_income_every_income_every_ticks_up_to_cap(self):
+        a = Arena("basic")
+        for _ in range(rules.INCOME_EVERY - 1):
+            a.step()
+        self.assertEqual(a.money, [300, 300])
+        a.step()
+        self.assertEqual(a.money, [300 + rules.START_INCOME] * 2)
+        a.money = [rules.TOWN_HALL_LEVELS[0].money_cap - 1, rules.TOWN_HALL_LEVELS[0].money_cap + 50]
+        for _ in range(rules.INCOME_EVERY):
+            a.step()
+        self.assertEqual(a.money, [rules.TOWN_HALL_LEVELS[0].money_cap, rules.TOWN_HALL_LEVELS[0].money_cap + 50])
+        self.assertEqual(a.close("max_ticks")["money_earned"], [rules.START_INCOME + 1, rules.START_INCOME])
+
+    def test_training_completes_into_trained(self):
+        a = Arena("basic")
+        a.act(0, {"action": "build", "building": "barracks", "x": 3, "y": 3})
+        a.act(0, {"action": "train", "unit": "soldier"})
+        for _ in range(rules.UNITS["soldier"].train_time - 1):
+            a.step()
+        self.assertEqual(a.trained[0]["soldier"], 0)
+        a.step()
+        self.assertEqual(a.trained[0]["soldier"], 1)
+        self.assertEqual(len(a.queues[0]), 0)
+
+    def test_waits_tick_down_before_combat(self):
+        a = Arena("basic")
+        th = a.town_hall(1)
+        u = place_unit(a, 0, "soldier", th.x - 1, th.y)
+        times = []
+        for t in range(1, 7):
+            n = len(a.events)
+            a.step()
+            if any(e["event"] == "hit" for e in a.events[n:]):
+                times.append(t)
+        self.assertEqual(times, [1, 3, 5])
+        self.assertEqual(u.attack_wait, rules.UNITS["soldier"].attack_interval - 1)
+
+    def test_unit_hits_building_event(self):
+        a = Arena("basic")
+        th = a.town_hall(1)
+        u = place_unit(a, 0, "soldier", th.x - 1, th.y)
+        a.step()
+        (ev,) = [e for e in a.events if e["event"] == "hit"]
+        self.assertEqual({k: ev[k] for k in ("tick", "player", "target_player", "target_id", "id", "attacker",
+                                              "target", "unit")},
+                         {"tick": 1, "player": 0, "target_player": 1, "target_id": th.id, "id": u.id,
+                          "attacker": "unit", "target": "building", "unit": "soldier"})
+        self.assertEqual(ev["damage"], 600 - th.hp)
+        self.assertNotIn("building", ev)
+
+    def test_tower_kills_unit_event(self):
+        a = Arena("basic")
+        a.money = [1000, 1000]
+        a.act(1, {"action": "build", "building": "tower", "x": 12, "y": 6})
+        tower = a.buildings[-1]
+        u = place_unit(a, 0, "archer", 9, 6, hp=3)
+        a.step()
+        hit = next(e for e in a.events if e["event"] == "hit")
+        self.assertEqual((hit["player"], hit["id"], hit["attacker"], hit["building"], hit["target"], hit["target_id"],
+                          hit["damage"]), (1, tower.id, "building", "tower", "unit", u.id, 3))
+        self.assertNotIn("unit", hit)
+        death = next(e for e in a.events if e["event"] == "death")
+        self.assertEqual({k: death[k] for k in ("player", "unit", "id", "killer_id")},
+                         {"player": 0, "unit": "archer", "id": u.id, "killer_id": tower.id})
+        self.assertEqual(a.units, [])
+
+    def test_destroyed_event_names_destroyer_and_owner(self):
+        a = Arena("basic")
+        a.money = [1000, 1000]
+        a.act(1, {"action": "build", "building": "mine", "x": 12, "y": 6})
+        wall = a.buildings[-1]
+        wall.hp = 2
+        u = place_unit(a, 0, "soldier", 11, 6)
+        a.step()
+        ev = next(e for e in a.events if e["event"] == "destroyed")
+        self.assertEqual({k: ev[k] for k in ("tick", "player", "building", "id", "owner", "killer_id")},
+                         {"tick": 1, "player": 0, "building": "mine", "id": wall.id, "owner": 1, "killer_id": u.id})
+        self.assertNotIn(wall, a.buildings)
+
+    def test_event_order_hits_then_deaths_then_destroyed(self):
+        a = skirmish()
+        while not a.finished():
+            a.step()
+        order = {"hit": 0, "death": 1, "destroyed": 2}
+        by_tick = {}
+        for e in a.events:
+            if e["event"] in order:
+                by_tick.setdefault(e["tick"], []).append(order[e["event"]])
+        for t, seq in by_tick.items():
+            self.assertEqual(seq, sorted(seq), t)
+
+    def test_provenance_causes_point_to_attacker_origin(self):
+        a = skirmish(provenance=True)
+        origin = {}
+        for e in a.events:
+            if e["event"] == "deploy":
+                origin[("unit", e["id"])] = e["cause"]["action_seq"]
+            if e["event"] == "build":
+                origin[("building", e["id"])] = e["cause"]["action_seq"]
+        while not a.finished():
+            a.step()
+        combat_events = [e for e in a.events if e["event"] in ("hit", "death", "destroyed")]
+        self.assertTrue(any(e["event"] == "death" for e in combat_events))
+        for e in combat_events:
+            attacker = e["id"] if e["event"] == "hit" else e["killer_id"]
+            kind = "unit" if ("unit_id" in e["cause"]) else "building"
+            self.assertEqual(e["cause"][kind + "_id"], attacker, e)
+            self.assertEqual(e["cause"]["action_seq"], origin[(kind, attacker)], e)
+        self.assertTrue(all("cause" in e for e in a.events))
+
+    def test_provenance_off_has_no_cause_and_same_rest(self):
+        on, off = skirmish(provenance=True), skirmish()
+        for a in (on, off):
+            while not a.finished():
+                a.step()
+        self.assertFalse(any("cause" in e for e in off.events))
+        self.assertEqual([{k: v for k, v in e.items() if k != "cause"} for e in on.events], off.events)
+        self.assertEqual(on.states, off.states)
 
 
 if __name__ == "__main__":

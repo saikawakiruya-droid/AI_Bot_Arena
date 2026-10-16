@@ -1,14 +1,16 @@
-"""観測のテスト(要件 10.1, 10.2, 10.5、設計 Arena)。
+"""観測と状態ログのテスト(要件 10.1〜10.5、設計 Arena)。
 
 観測が契約 0.3 の検証を通り、地形・訓練済みの内訳・訓練中の列を含み、両陣営に同じ時点の状態を渡す。
-(状態ログのテストは 2.7 で足す)
+状態ログが開始・状態記録間隔ごと・終了に並び、各記録が契約の状態の検証を通る。
 """
+import dataclasses
 import json
 import unittest
 
 import helpers  # noqa: F401  sys.path の設定
+from helpers import skirmish
 
-from arena_interface.validate import validate_observation  # noqa: E402
+from arena_interface.validate import validate_observation, validate_state  # noqa: E402
 from clash_engine import grid, rules  # noqa: E402
 from clash_engine.arena import Arena  # noqa: E402
 
@@ -93,6 +95,71 @@ class TestObservation(unittest.TestCase):
         a.buildings[1].hp = 0
         o = a.observe(0)
         self.assertEqual((o["my_base_hp"], o["enemy_base_hp"]), (600, 0))
+
+
+STATE_KEYS = {"tick", "money", "base_hp", "income", "units", "buildings", "trained_units"}
+
+
+def run_out(a):
+    while not a.finished():
+        a.step()
+    return a
+
+
+class TestStateLog(unittest.TestCase):
+    def test_start_state_is_recorded(self):
+        a = Arena("short")
+        self.assertEqual([s["tick"] for s in a.states], [0])
+        hp = rules.BUILDINGS["town_hall"].levels[0].hp
+        self.assertEqual(a.states[0]["base_hp"], [hp, hp])
+        self.assertEqual(a.states[0]["money"], [300, 300])
+
+    def test_ticks_start_interval_end_without_duplicate(self):
+        a = run_out(Arena("short"))
+        self.assertEqual([s["tick"] for s in a.states], [0, 10, 20])
+        a.close("max_ticks")
+        self.assertEqual([s["tick"] for s in a.states], [0, 10, 20])
+
+    def test_end_state_added_when_not_on_interval(self):
+        a = run_out(Arena(dataclasses.replace(rules.SCENARIOS["short"], max_ticks=25)))
+        a.close("max_ticks")
+        self.assertEqual([s["tick"] for s in a.states], [0, 10, 20, 25])
+
+    def test_stopped_mid_way_records_end_state(self):
+        a = Arena("basic")
+        for _ in range(7):
+            a.step()
+        a.close("stopped", stopped_by=0)
+        self.assertEqual([s["tick"] for s in a.states], [0, 7])
+
+    def test_every_state_passes_contract_and_has_full_board(self):
+        a = skirmish()
+        for _ in range(60):
+            a.step()
+        a.close("stopped", stopped_by=1)
+        self.assertGreater(len(a.states), 3)
+        for st in a.states:
+            self.assertEqual(validate_state(st, "clash"), [], st)
+            self.assertEqual(set(st), STATE_KEYS)
+        st = a.states[-1]
+        self.assertEqual(st["tick"], a.tick)
+        self.assertEqual(st["money"], a.money)
+        self.assertEqual(st["base_hp"], [a.town_hall(0).hp, a.town_hall(1).hp])
+        self.assertEqual(st["income"], [a.observe(p)["income"] for p in (0, 1)])
+        self.assertEqual(st["units"], [{"id": u.id, "owner": u.owner, "type": u.type, "x": u.x, "y": u.y,
+                                        "hp": u.hp} for u in sorted(a.units, key=lambda u: u.id)])
+        self.assertEqual(st["buildings"], [{"id": b.id, "owner": b.owner, "type": b.type, "x": b.x, "y": b.y,
+                                            "hp": b.hp, "level": b.level}
+                                           for b in sorted(a.buildings, key=lambda b: b.id)])
+        self.assertEqual(st["trained_units"], [dict(a.trained[0]), dict(a.trained[1])])
+        self.assertNotIn("origin", json.dumps(a.states))
+
+    def test_states_are_snapshots(self):
+        a = skirmish()
+        first = json.dumps(a.states[0], sort_keys=True)
+        for _ in range(10):
+            a.step()
+        self.assertEqual(json.dumps(a.states[0], sort_keys=True), first)
 
 
 if __name__ == "__main__":
