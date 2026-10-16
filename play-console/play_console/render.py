@@ -13,7 +13,7 @@ UNIT_SYMBOLS = {
     "battlecats": {"swordsman": "S", "shield": "D", "archer": "A"},
     "clash": {"soldier": "S", "archer": "A"},
 }
-BUILDING_SYMBOLS = {"town_hall": "H", "tower": "T", "mine": "M", "wall": "W"}
+BUILDING_SYMBOLS = {"town_hall": "H", "tower": "T", "mine": "M", "wall": "W", "barracks": "B"}
 OVERLAP = "*"
 EMPTY = "."          # にゃんこ型の空き / クラクラ型の自分の建設可能範囲の空き
 EMPTY_OTHER = ","    # クラクラ型のそれ以外の空き
@@ -81,11 +81,13 @@ def render_board(game, obs, cat, me):
     return _battlecats_board(obs, cat, me)
 
 
-def render_legend(game):
-    """盤面の記号の意味(凡例)。"""
+def render_legend(game, cat=None):
+    """盤面の記号の意味(凡例)。兵舎はカタログの buildings にあるときだけ載せる(モックの凡例は変えない)。"""
     if game == "clash":
         units = " ".join(f"{UNIT_SYMBOLS['clash'][u]}={n}" for u, n in UNIT_NAMES["clash"].items())
-        blds = " ".join(f"{s}={BUILDING_NAMES[b]}" for b, s in BUILDING_SYMBOLS.items())
+        shown = (cat or {}).get("buildings") or {}
+        blds = " ".join(f"{s}={BUILDING_NAMES[b]}" for b, s in BUILDING_SYMBOLS.items()
+                        if b != "barracks" or b in shown)
         return (f"凡例: 大文字=あなた 小文字=相手 {blds} {units} {OVERLAP}=重なり\n"
                 f"      {EMPTY}=あなたが建設できる空きマス {EMPTY_OTHER}=それ以外の空きマス"
                 " 上の目盛り=x(十の位・一の位) 左の目盛り=y")
@@ -162,7 +164,7 @@ def render_turn(game, obs, cat, me):
     else:
         lines.append(f"[盤面] {_base_labels(me)}")
     lines += render_board(game, obs, cat, me)
-    lines.append(render_legend(game))
+    lines.append(render_legend(game, cat))
     lines.append(render_status(game, obs, cat, me))
     lines += render_units(game, obs, me)
     if game == "clash":
