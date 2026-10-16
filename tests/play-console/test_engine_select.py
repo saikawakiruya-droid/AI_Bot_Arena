@@ -42,7 +42,7 @@ def _play(argv_tail, game="battlecats", script=None):
 
 class EngineRegistryTests(unittest.TestCase):
     def test_engines_per_game(self):
-        self.assertEqual(ENGINES, {"battlecats": ("mock", "real"), "clash": ("mock",)})
+        self.assertEqual(ENGINES, {"battlecats": ("mock", "real"), "clash": ("mock", "real")})
 
     def test_default_is_mock_registry(self):
         for name in GAMES:
@@ -73,10 +73,11 @@ class EngineRegistryTests(unittest.TestCase):
         for name in PRESETS:
             self.assertEqual(g.make_policy(name, sc, 1)(dict(obs)), make_preset(name, cat).decide(dict(obs)), name)
 
-    def test_clash_real_is_rejected_with_choices(self):
+    def test_clash_real_can_be_chosen_and_unknown_engine_is_rejected(self):
+        self.assertEqual(get_game("clash", "real").engine, "real")
         with self.assertRaises(ValueError) as cm:
-            get_game("clash", "real")
-        self.assertEqual(str(cm.exception), "エンジン「real」は クラクラ型 にはありません。選べる値: mock")
+            get_game("clash", "fast")
+        self.assertEqual(str(cm.exception), "エンジン「fast」は クラクラ型 にはありません。選べる値: mock, real")
         with self.assertRaises(ValueError) as cm:
             get_game("battlecats", "fast")
         self.assertIn("選べる値: mock, real", str(cm.exception))
@@ -89,11 +90,9 @@ class CliEngineTests(unittest.TestCase):
         cfg, *_ = cli.parse_config(["battlecats", "--engine", "real", "--opponent", "counter"])
         self.assertEqual((cfg.engine, cfg.opponent), ("real", "counter"))
 
-    def test_clash_real_fails_before_match(self):
-        code, out, err = _play(["--engine", "real", "--autopilot", "wait"], game="clash")
-        self.assertEqual(code, 2)
-        self.assertEqual(out, "")
-        self.assertIn("エンジン「real」は クラクラ型 にはありません。選べる値: mock", err)
+    def test_clash_real_can_be_chosen(self):
+        cfg, *_ = cli.parse_config(["clash", "--engine", "real", "--autopilot", "wait"])
+        self.assertEqual((cfg.game, cfg.engine), ("clash", "real"))
 
     def test_preset_names_only_with_real(self):
         code, _, err = _play(["--opponent", "counter", "--autopilot", "wait"])

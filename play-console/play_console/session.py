@@ -26,7 +26,7 @@ class SessionConfig:
     opponent: Optional[str] = None      # None ならゲームの既定の相手
     interactive: bool = True
     replay_path: Optional[str] = None
-    engine: str = "mock"                # "mock" | "real"(本物はにゃんこ型だけ)
+    engine: str = "mock"                # "mock" | "real"
 
 
 def _resolve(cfg):

@@ -9,7 +9,7 @@ from typing import Optional
 
 from arena_interface.validate import validate_action
 
-from .messages import ACTION_TEXT, BUILDING_NAMES, UNIT_NAMES
+from .messages import ACTION_TEXT, BUILDING_NAMES, UNIT_NAMES, buildable, train_label, upgrade_label
 
 
 @dataclass(frozen=True)
@@ -84,21 +84,20 @@ def _menu_spec(game, obs, cat):
                      f"収入アップ({_get(up, 'cost')}円、収入 +{_get(up, 'step')}、上限 {_get(up, 'cap')})"))
         rows.append((5, "wait", {}, (), "wait", "待機"))
         return rows
-    for i, b in enumerate(("tower", "mine", "wall"), start=1):
+    blds = buildable(cat.get("buildings") or {})
+    for i, b in enumerate(blds, start=1):
         rows.append((i, "build", {"building": b}, ("x", "y"), f"build {b} <x> <y>",
                      f"{BUILDING_NAMES[b]}を建設({_get(cat, 'buildings', b, 'cost')}円)"))
-    up = cat.get("upgrade", {})
-    rows.append((4, "upgrade", {}, ("building_id",), "upgrade <建物ID>",
-                 f"建物を強化({_get(up, 'cost_per_level')}円×現在のレベル、最大レベル {_get(up, 'max_level')})"))
+    n = len(blds) + 1
+    rows.append((n, "upgrade", {}, ("building_id",), "upgrade <建物ID>", upgrade_label(cat)))
     units = list(UNIT_NAMES["clash"].items())
-    for i, (u, name) in enumerate(units, start=5):
-        rows.append((i, "train", {"unit": u}, (), f"train {u}",
-                     f"{name}を訓練({_get(cat, 'units', u, 'train_cost')}円)"))
+    for i, (u, name) in enumerate(units, start=n + 1):
+        rows.append((i, "train", {"unit": u}, (), f"train {u}", train_label(cat, u, name)))
     trained = (obs or {}).get("trained", "?")
-    for i, (u, name) in enumerate(units, start=7):
+    for i, (u, name) in enumerate(units, start=n + 1 + len(units)):
         rows.append((i, "deploy", {"unit": u}, ("x", "y"), f"deploy {u} <x> <y>",
                      f"{name}を出撃(訓練済み {trained} 体)"))
-    rows.append((9, "wait", {}, (), "wait", "待機"))
+    rows.append((n + 1 + 2 * len(units), "wait", {}, (), "wait", "待機"))
     return rows
 
 

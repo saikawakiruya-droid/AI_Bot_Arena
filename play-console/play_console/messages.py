@@ -159,23 +159,61 @@ def _needed_money(game, action, obs, cat):
             return _get(cat, "units", action.get("unit"), "train_cost")
         if name == "upgrade":
             b = _find_building(obs, action.get("building_id"))
+            if b is None or not _is_int(b.get("level")):
+                return None
             per = _get(cat, "upgrade", "cost_per_level")
-            if b is not None and isinstance(b.get("level"), int) and per is not None:
+            if per is not None:
                 return b["level"] * per
+            return _level_value(_levels(cat, b.get("type")), b["level"], "upgrade_cost")
     return None
+
+
+def _is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _levels(cat, kind):
+    """カタログの建物のレベルごとの値(タウンホールは town_hall.levels)。無ければ None。"""
+    levels = _get(cat, "town_hall", "levels") if kind == "town_hall" else _get(cat, "buildings", kind, "levels")
+    return levels if isinstance(levels, list) else None
+
+
+def _level_value(levels, level, key):
+    """レベル(1始まり)の値。範囲外・欠けていれば None。"""
+    if not levels or not _is_int(level) or not 1 <= level <= len(levels):
+        return None
+    value = _get(levels[level - 1], key)
+    return value if _is_int(value) else None
+
+
+def _hall_level(obs):
+    hall = next((b for b in (obs or {}).get("my_buildings") or () if isinstance(b, dict)
+                 and b.get("type") == "town_hall"), None)
+    return hall.get("level") if hall else None
 
 
 def _building_limit(kind, obs, cat):
     """自分のタウンホールのレベルでの建物数の上限(カタログの town_hall.levels[].limits と観測から)。分からなければ None。"""
-    hall = next((b for b in (obs or {}).get("my_buildings") or () if isinstance(b, dict)
-                 and b.get("type") == "town_hall"), None)
-    levels = _get(cat, "town_hall", "levels")
-    level = hall.get("level") if hall else None
-    if not (isinstance(levels, list) and isinstance(level, int) and not isinstance(level, bool)
-            and 1 <= level <= len(levels)):
+    limits = _limits(obs, cat)
+    limit = (limits or {}).get(kind)
+    return limit if _is_int(limit) else None
+
+
+def _limits(obs, cat):
+    """自分のタウンホールのレベルでの建物数の上限の表(分からなければ None)。"""
+    levels, level = _levels(cat, "town_hall"), _hall_level(obs)
+    if not levels or not _is_int(level) or not 1 <= level <= len(levels):
         return None
-    limit = _get(levels[level - 1], "limits", kind)
-    return limit if isinstance(limit, int) and not isinstance(limit, bool) else None
+    limits = _get(levels[level - 1], "limits")
+    return limits if isinstance(limits, dict) else None
+
+
+def _unit_limit(obs, cat):
+    """ユニット数の上限: カタログの unit_limit、無ければタウンホールのレベルの army_cap。分からなければ None。"""
+    limit = _get(cat, "unit_limit")
+    if limit is not None:
+        return limit
+    return _level_value(_levels(cat, "town_hall"), _hall_level(obs), "army_cap")
 
 
 def _reason_detail(game, reason, action, obs, cat, money):
@@ -187,7 +225,7 @@ def _reason_detail(game, reason, action, obs, cat, money):
         if need is not None and money is not None:
             vals = {"need": need, "have": money}
     elif reason == "unit_limit":
-        limit = _get(cat, "unit_limit")
+        limit = _unit_limit(obs, cat)
         vals = None if limit is None else {"limit": limit}
     elif reason == "income_cap":
         cap = _get(cat, "upgrade_income", "cap")
@@ -405,34 +443,117 @@ def _battlecats_help(cat):
     return lines
 
 
-def _buildable(blds):
+def buildable(blds):
     """建設の一覧に載せる建物: 契約の BUILDABLE の順で、カタログに載っているもの(モックに兵舎は無い)。"""
     from arena_interface.validate import BUILDABLE
     return [b for b in BUILDABLE if b in blds]
 
 
-def _clash_help(cat, obs):
-    units, blds, up = cat.get("units", {}), cat.get("buildings", {}), cat.get("upgrade", {})
-    mp, ranges = cat.get("map", {}), cat.get("build_x_range") or []
-    player = (obs or {}).get("player")
+def has_levels(cat):
+    """カタログの建物にレベルごとの値がある(本物のルール)か。"""
+    blds = (cat or {}).get("buildings") or {}
+    return bool(blds) and all(isinstance(v, dict) and isinstance(v.get("levels"), list) for v in blds.values())
+
+
+def _v(value):
+    return "?" if value is None else value
+
+
+def upgrade_label(cat):
+    """操作一覧の強化の説明。本物は建物ごとの費用(ヘルプに一覧)、モックは「円×現在のレベル」。"""
+    up = cat.get("upgrade", {})
+    if has_levels(cat):
+        return f"建物を強化(費用は建物とレベルごと。help で一覧、最大レベル {_v(up.get('max_level'))})"
+    return f"建物を強化({_v(up.get('cost_per_level'))}円×現在のレベル、最大レベル {_v(up.get('max_level'))})"
+
+
+def train_label(cat, unit, name):
+    """操作一覧の訓練の説明。カタログに訓練時間があれば添える。"""
+    cost = _v(_get(cat, "units", unit, "train_cost"))
+    time = _get(cat, "units", unit, "train_time")
+    return f"{name}を訓練({cost}円)" if time is None else f"{name}を訓練({cost}円、訓練 {time}tick)"
+
+
+def _per_level(cat, kind, key):
+    """建物のレベルごとの値を「a/b/c」にする(値の無いレベルは載せない)。"""
+    vals = [lv.get(key) for lv in _levels(cat, kind) or () if isinstance(lv, dict)]
+    return "/".join(str(v) for v in vals if _is_int(v))
+
+
+def _upgrade_costs(cat):
+    """建物ごとの強化費用(レベル1→2/2→3…)の文。最大レベルの値(None)は載せない。"""
+    parts = []
+    for kind in (*buildable(cat.get("buildings") or {}), "town_hall"):
+        costs = _per_level(cat, kind, "upgrade_cost")
+        if costs:
+            parts.append(f"{BUILDING_NAMES[kind]} {costs}")
+    return "、".join(parts)
+
+
+def _limits_text(limits):
+    return " ".join(f"{BUILDING_NAMES[b]}{limits[b]}" for b in buildable(limits))
+
+
+def _clash_range(ranges, player):
     if player in (0, 1) and len(ranges) == 2:
         x0, x1 = ranges[player]
-        build_range = f"x={x0}〜{x1}"
+        return f"x={x0}〜{x1}"
+    return "、".join(f"{label} x={r[0]}〜{r[1]}" for label, r in zip(("先手", "後手"), ranges))
+
+
+def _clash_real_reasons(cat, obs, build_range):
+    """本物のルールの無効になる条件(値はカタログと観測から)。"""
+    mp = cat.get("map", {})
+    deploy = cat.get("deploy_x_range") or []
+    if deploy:
+        where = f"自陣の出撃範囲({_clash_range(deploy, (obs or {}).get('player'))})"
     else:
-        build_range = "、".join(f"{label} x={r[0]}〜{r[1]}" for label, r in zip(("先手", "後手"), ranges))
-    lines = ["[操作一覧](コマンド  説明(コスト))"]
-    for b in _buildable(blds):
-        lines.append(_cmd(f"build {b} <x> <y>", f"{BUILDING_NAMES[b]}を建設({_get(blds, b, 'cost')}円)"))
-    lines.append(_cmd("upgrade <建物ID>", f"建物を強化({up.get('cost_per_level')}円×現在のレベル、"
-                                         f"最大レベル {up.get('max_level')})"))
-    for u, name in UNIT_NAMES["clash"].items():
-        lines.append(_cmd(f"train {u}", f"{name}を訓練({_get(units, u, 'train_cost')}円)"))
-    for u, name in UNIT_NAMES["clash"].items():
-        lines.append(_cmd(f"deploy {u} <x> <y>", f"{name}を出撃(訓練済みのユニットを1体使う)"))
-    lines.append(_cmd("wait", "待機"))
-    lines += _META_HELP
-    lines += [
-        "[無効になる条件]",
+        where = f"盤面(幅{mp.get('width')}×高さ{mp.get('height')})"
+    limits, level, unit_limit = _limits(obs, cat), _hall_level(obs), _unit_limit(obs, cat)
+    return [
+        f"  {REASON_TEXT['insufficient_money']}: 資金がコストより少ないとき",
+        f"  {REASON_TEXT['out_of_bounds']}: 建設は自陣({build_range}、y=0〜{mp.get('height', 0) - 1})の外、"
+        f"出撃は{where}の外のとき",
+        f"  {REASON_TEXT['occupied']}: 建物や地形(#)のあるマスに建てた・出撃させたとき",
+        f"  {REASON_TEXT['building_limit']}: その種類の建物が上限まであるとき"
+        + (f"(タウンホールのレベル{level}では {_limits_text(limits)})" if limits else ""),
+        f"  {REASON_TEXT['max_level']}: レベル {_get(cat, 'upgrade', 'max_level')} の建物を強化したとき",
+        f"  {REASON_TEXT['not_found']}: 強化する建物のIDが自分の建物に無いとき",
+        f"  {REASON_TEXT['no_barracks']}: 兵舎が1つも無いのに訓練したとき",
+        f"  {REASON_TEXT['unit_limit']}: 出撃中・訓練済み・訓練中のユニットの合計が上限"
+        + (f"({unit_limit}体)" if unit_limit is not None else "") + "のとき",
+        f"  {REASON_TEXT['no_trained_unit']}: その種類の訓練済みのユニットが0体で出撃したとき",
+    ]
+
+
+def _clash_real_rules(cat):
+    """本物のルールの要点(値はカタログから)。"""
+    units = cat.get("units", {})
+    times = "、".join(f"{name} {_get(units, u, 'train_time')}tick" for u, name in UNIT_NAMES["clash"].items())
+    specs = "、".join(
+        f"{name} HP{_get(units, u, 'hp')} 攻撃{_get(units, u, 'attack')} 射程{_get(units, u, 'range')}"
+        f" 攻撃間隔{_get(units, u, 'attack_interval')} 移動間隔{_get(units, u, 'move_every')}"
+        for u, name in UNIT_NAMES["clash"].items())
+    return [
+        f"  {cat.get('income_every')}tickごとに収入ぶん資金が増えます(上限はタウンホールのレベルごとに "
+        f"{_per_level(cat, 'town_hall', 'money_cap')}円)。鉱山1つで収入 +{_per_level(cat, 'mine', 'income')}"
+        "(レベルごと)",
+        f"  兵舎で訓練すると、訓練時間({times})のあと訓練済みになります。兵舎のレベルで同時に訓練できる数が増えます",
+        "  出撃させたユニットは目標の建物へ道を進みます。兵士は防衛塔を優先し、弓兵は最も近い建物を狙います。"
+        "壁は壊して進むか回り込みます",
+        "  ユニット同士も戦います(射程内の敵ユニットを優先して攻撃)",
+        f"  防衛塔は射程 {_get(cat, 'tower', 'range')} の敵ユニットを {_get(cat, 'tower', 'every')}tickごとに攻撃します"
+        f"(攻撃力はレベルごとに {_per_level(cat, 'tower', 'attack')})",
+        f"  強化費用(レベル1→2/2→3): {_upgrade_costs(cat)}。強化すると建物のHPなどが上がります",
+        f"  相手のタウンホールを壊せば勝ち。最大tick({cat.get('max_ticks')})で終われば"
+        "相手の建物の破壊率(壁を除く)が高い方の勝ち",
+        f"  ユニットの性能: {specs}",
+    ]
+
+
+def _clash_mock_rules(cat, mp, up, build_range):
+    """モックのルールの無効になる条件と要点(従来の文)。"""
+    return [
         f"  {REASON_TEXT['insufficient_money']}: 資金がコストより少ないとき",
         f"  {REASON_TEXT['out_of_bounds']}: 建設は自陣({build_range}、y=0〜{mp.get('height', 0) - 1})の外、"
         f"出撃は盤面(幅{mp.get('width')}×高さ{mp.get('height')})の外のとき",
@@ -447,9 +568,40 @@ def _clash_help(cat, obs):
         f"  防衛塔は射程 {_get(cat, 'tower', 'range')} の敵ユニットを {_get(cat, 'tower', 'every')}tickごとに攻撃します",
         f"  強化すると建物のHPが +{up.get('hp_gain')}。相手のタウンホールを壊せば勝ち。"
         f"最大tick({cat.get('max_ticks')})で終われば相手の建物を多く壊した方の勝ち",
+    ]
+
+
+def _clash_help(cat, obs):
+    blds, up = cat.get("buildings", {}), cat.get("upgrade", {})
+    mp = cat.get("map", {})
+    real = has_levels(cat)
+    build_range = _clash_range(cat.get("build_x_range") or [], (obs or {}).get("player"))
+    lines = ["[操作一覧](コマンド  説明(コスト))"]
+    for b in buildable(blds):
+        lines.append(_cmd(f"build {b} <x> <y>", f"{BUILDING_NAMES[b]}を建設({_get(blds, b, 'cost')}円)"))
+    if real:
+        lines.append(_cmd("upgrade <建物ID>", f"建物を強化(費用は建物とレベルごと、最大レベル {up.get('max_level')})"))
+    else:
+        lines.append(_cmd("upgrade <建物ID>", f"建物を強化({up.get('cost_per_level')}円×現在のレベル、"
+                                             f"最大レベル {up.get('max_level')})"))
+    for u, name in UNIT_NAMES["clash"].items():
+        lines.append(_cmd(f"train {u}", train_label(cat, u, name)))
+    for u, name in UNIT_NAMES["clash"].items():
+        lines.append(_cmd(f"deploy {u} <x> <y>", f"{name}を出撃(訓練済みのユニットを1体使う)"))
+    lines.append(_cmd("wait", "待機"))
+    lines += _META_HELP
+    lines.append("[無効になる条件]")
+    if real:
+        lines += _clash_real_reasons(cat, obs, build_range)
+        lines.append("[ルールの要点]")
+        lines += _clash_real_rules(cat)
+    else:
+        lines += _clash_mock_rules(cat, mp, up, build_range)
+    lines += [
         "[盤面の見方]",
         "  上の目盛りが x(十の位・一の位)、左の目盛りが y。大文字=あなた、小文字=相手",
-        f"  H=タウンホール T=防衛塔 M=鉱山 W=壁{' B=兵舎' if 'barracks' in blds else ''} S=兵士 A=弓兵 *=重なり",
+        f"  H=タウンホール T=防衛塔 M=鉱山 W=壁{' B=兵舎' if 'barracks' in blds else ''} S=兵士 A=弓兵 *=重なり"
+        f"{' #=地形(通れず建てられない)' if 'obstacles' in cat else ''}",
         "  .=あなたが建設できる空きマス ,=それ以外の空きマス",
     ]
     return lines
