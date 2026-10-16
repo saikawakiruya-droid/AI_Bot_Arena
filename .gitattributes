@@ -7,3 +7,10 @@ live-arena/**/*.py text eol=lf
 live-arena/**/*.md text eol=lf
 tests/live-arena/**/*.py text eol=lf
 tests/live-arena/**/*.md text eol=lf
+
+# game-clash-classic で触れたノードとテスト全体も LF に固定する(play-console/examples は各フォルダの指定も有効)
+arena-interface/** text=auto eol=lf
+play-console/** text=auto eol=lf
+game-clash/** text=auto eol=lf
+game-battlecats/** text=auto eol=lf
+tests/** text=auto eol=lf
