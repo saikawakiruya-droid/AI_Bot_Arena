@@ -136,6 +136,21 @@ class RaiderBot:
         return dict(WAIT)
 
 
+def _classic(preset: str) -> BotFactoryFn:
+    """本物のクラクラ型の既定ボット(game-clash/clash_bots)を作る factory。
+
+    clash_engine・clash_bots は選ばれたとき(factory の呼び出し時)だけ読み込む。既定ボットは状態も乱数も
+    持たず、盤面の大きさを観測から読むので、(シード, 陣営) によらず同じ作り方でどのシナリオでも決定的に動く。
+    既定ボットの動作を変えたら、下の登録表の版を上げる。
+    """
+    def factory(seed: int, seat: int) -> Bot:
+        import clash_bots
+        import clash_engine
+        return clash_bots.make_preset(preset, clash_engine.catalog("basic"))
+    factory.__name__ = f"classic_{preset}"
+    return factory
+
+
 BUILTIN: dict[str, dict[str, BuiltinEntry]] = {
     "battlecats": {
         "idle": BuiltinEntry(1, IdleBot),
@@ -147,6 +162,12 @@ BUILTIN: dict[str, dict[str, BuiltinEntry]] = {
         "idle": BuiltinEntry(1, IdleBot),
         "turtle": BuiltinEntry(1, TurtleBot),
         "raider": BuiltinEntry(1, RaiderBot),
+        # 本物のクラクラ型の既定ボット(本物のエンジン向け。runner/config.json で clash に clash_engine を割り当てて使う)
+        "classic_rush": BuiltinEntry(1, _classic("rush")),
+        "classic_turtle": BuiltinEntry(1, _classic("turtle")),
+        "classic_eco": BuiltinEntry(1, _classic("eco")),
+        "classic_balanced": BuiltinEntry(1, _classic("balanced")),
+        "classic_rule": BuiltinEntry(1, _classic("rule_sample")),
     },
 }
 

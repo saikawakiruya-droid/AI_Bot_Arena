@@ -3,7 +3,7 @@
 - 階層: 子(ルート `AI_Bot_Arena` の配下)
 - フォルダ: `runner/`
 - spec名: `runner`(`.kiro/specs/runner/`)
-- 依存: `arena-interface`, `game-battlecats-mock`(と `game-clash` のモック)
+- 依存: `arena-interface`, `game-battlecats-mock`(と `game-clash` のモック。本物のクラクラ型のエンジン `clash_engine`・既定ボット `clash_bots` は選ばれたときだけ読み込む)
 - 着手順(Wave): 3
 - テスト置き場: `tests/runner/`(プロジェクトから独立。READMEを置く)
 - 状態: 実装済み(Docker の実地テストは Docker の導入後に確かめる)。パッケージ `runner/arena_runner/`、入口 `python runner/run.py`、保存先 `runner/data/` は git 管理外
@@ -45,6 +45,24 @@ python runner/run.py tournament --game battlecats --bots builtin:rush@1 builtin:
 python runner/run.py register my_bot my_bot.py --note "最初の版"
 python runner/run.py evaluate --game battlecats --after script:my_bot@2 --before script:my_bot@1
 ```
+
+## 組み込みボットとエンジンの割り当て
+組み込みボットは `builtin:<名前>@<版>` で指定する。動作を変えたら版を上げる。
+
+| ゲーム | 名前(版) | 内容 |
+|---|---|---|
+| battlecats | `idle`・`rush`・`eco`・`random`(1) | モック向けの基準ボット |
+| clash | `idle`・`turtle`・`raider`(1) | モック向けの基準ボット |
+| clash | `classic_rush`・`classic_turtle`・`classic_eco`・`classic_balanced`・`classic_rule`(1) | 本物のクラクラ型の既定ボット(`clash_bots` の `rush`・`turtle`・`eco`・`balanced`・`rule_sample`)。選ばれたときだけ読み込む。本物のエンジン向け |
+
+使うエンジンは任意の `runner/config.json` で割り当てる(既定はモック)。本物のクラクラ型のエンジンで `classic_*` を対戦させる例:
+```
+{"engines": {"clash": "clash_engine"}}
+```
+```
+python runner/run.py tournament --game clash --bots builtin:classic_rush@1 builtin:classic_turtle@1 --scenarios basic --seeds 1 2
+```
+割り当てたモジュールが公開名(`run_match`・`Scenario`・`SCENARIOS`・`catalog`)を持たなければ、試合を始めずに拒否する。条件の組(`runner/conditions/clash.json`)の相手はモック向けの基準ボットなので、本物のエンジンで評価するときは `classic_*` を相手にした条件の組を `--conditions` で渡す。
 
 ## 評価条件と判定
 - 条件の組(`runner/conditions/<game>.json`)は開発用と未使用条件(評価専用)を分け、相手は固定の版で書く。シードの重なり・空の一覧・名前だけの相手は読み込まない
