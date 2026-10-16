@@ -16,6 +16,7 @@
 - `arena-interface`(契約の検証・リプレイ・HTTP エージェント)
 - `game-battlecats/mock`、`game-clash/mock`(エンジン)
 - `game-battlecats`(にゃんこ型の本物のエンジン `battlecats_engine` と既定のボット `battlecats_bots`。エンジンの選択で使う)
+- `game-clash`(クラクラ型の本物のエンジン `clash_engine` と既定のボット `clash_bots`。エンジンの選択で使う)
 - `agent-loop/mock`(ダミー方針・ダミーエージェント)
 - `play-console` の公開部品(ゲーム定義、日本語のメッセージ、操作一覧と入力の解釈、文字の盤面)。play-console のコードは変更しない
 - 依存の向き: 契約 → エンジン → play-console → live-arena(逆向きの import はしない)
@@ -45,15 +46,18 @@ python live-arena/live.py [--port 8780] [--out <保存先>]
 
 ## エンジンの選択
 
-にゃんこ型は、モック(`mock`、既定)と本物のエンジン(`real`、`battlecats_engine`)を選べる。クラクラ型はモックだけ。
+にゃんこ型・クラクラ型とも、モック(`mock`、既定)と本物のエンジン(`real`。にゃんこ型は `battlecats_engine`、クラクラ型は `clash_engine`)を選べる。
 
 - 選べるエンジンとエンジンごとのゲーム定義(シナリオ・方針・既定の相手)は play-console のもの(`play_console.games` の `ENGINES`・`get_game(name, engine)`)をそのまま使う。live-arena はエンジンごとの `Match` を組にするだけ
 - 試合の設定(`POST /api/match` の config)の `engine` で指定する。省略(または `null`)はモックで、これまでの設定・結果は変わらない。
-- 本物のエンジンの方針は、モックと同じ名前(`threshold`・`random`・`spawn`・`wait`)に既定のボット(`rush`・`tank`・`eco`・`counter`・`rule_sample`)を足したもの。既定の相手は `counter`。既定のボットはモックでは選べない。
-- 無いエンジン名(クラクラ型の `real` など)は、試合を始めずに日本語の理由と選べる値を返す(400)。
+- にゃんこ型の本物のエンジンの方針は、モックと同じ名前(`threshold`・`random`・`spawn`・`wait`)に既定のボット(`rush`・`tank`・`eco`・`counter`・`rule_sample`)を足したもの。既定の相手は `counter`。
+- クラクラ型の本物のエンジンの方針は、モックと同じ名前(`script`・`random`・`wait`)に既定のボット(`rush`・`turtle`・`eco`・`balanced`・`rule_sample`)を足したもの。既定の相手は `balanced`。
+- 既定のボットはモックでは選べない。無いエンジン名は、試合を始めずに日本語の理由と選べる値を返す(400)。
 - `GET /api/options` のゲームごとの項目に `engines`(選べるエンジンの並び)・`default_engine`・`policies_by_engine`(エンジン → 方針の並び)・`default_policy_by_engine` が付く。`policies`・`default_policy` はモックのもの。
 - 開始画面は、選んだゲームにエンジンが2つ以上あるときだけ「エンジン」の選択を表示し、エンジンに応じて方針の選択肢を切り替える。画面用の状態(`/api/state`)の `engine` と、試合の見出し(「にゃんこ型(本物のエンジン)」)でエンジンが分かる。保存される試合ログの見出しの設定にも `engine` が入る。
 - 本物のエンジンのユニット同士の攻撃(`hit`)は攻撃者と対象の ID を持ち、ダメージページの「攻撃したユニット」「対象」に種類と ID が出る。
+- クラクラ型の本物のエンジンの `hit` は `attacker`・`target` が種類(`unit` / `building`)。ダメージページは攻撃者(ユニットか防衛塔)と対象(ユニットか建物。兵舎を含む)の名前と ID を出す。最初からある建物(タウンホール)の名前は画面用の状態の観測から覚える。
+- クラクラ型の本物のエンジンでは、盤面に地形 `#` と兵舎 `B`/`b` が描かれ、凡例にも載る(凡例の兵舎・地形はカタログにあるときだけ。モックの凡例は変わらない)。
 
 ## 構成
 

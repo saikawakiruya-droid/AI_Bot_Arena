@@ -289,7 +289,7 @@ class ArenaSession:
             "operators": [s.operator for s in self.sides],
             "waiting_for": self.coordinator.waiting_for(),
             "board": render_spectator_board(self.name, obs[0], self.catalog),
-            "legend": spectator_legend(self.name),
+            "legend": spectator_legend(self.name, self.catalog),
             "status_lines": status_lines(self.name, obs, self.catalog, info),
             "observations": obs, "catalog": self.catalog,
             "reservations": [None if s.reservation is None else dict(s.reservation) for s in self.sides],

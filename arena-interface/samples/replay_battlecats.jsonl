@@ -1,4 +1,4 @@
-{"type": "header", "schema_version": "0.2", "game": "battlecats", "seed": 3, "scenario": "decisive"}
+{"type": "header", "schema_version": "0.3", "game": "battlecats", "seed": 3, "scenario": "decisive"}
 {"type": "state", "tick": 0, "money": [150, 150], "base_hp": [120, 120], "units": []}
 {"type": "event", "tick": 0, "event": "spawn", "player": 0, "unit": "shield", "id": 1}
 {"type": "event", "tick": 0, "event": "spawn", "player": 1, "unit": "shield", "id": 2}
@@ -44,4 +44,4 @@
 {"type": "event", "tick": 90, "event": "base_hit", "player": 0, "target_player": 1, "damage": 10, "hp": 0}
 {"type": "event", "tick": 90, "event": "base_hit", "player": 1, "target_player": 0, "damage": 10, "hp": 0}
 {"type": "event", "tick": 90, "event": "match_end", "winner": null, "ticks": 90, "base_hp": [0, 0]}
-{"type": "summary", "schema_version": "0.2", "game": "battlecats", "winner": null, "ticks": 90, "seed": 3, "base_hp": [0, 0], "money": [30, 30], "action_count": 36, "invalid_actions": 0, "invalid_action_rate": 0.0, "damage_dealt": [120, 120]}
+{"type": "summary", "schema_version": "0.3", "game": "battlecats", "winner": null, "ticks": 90, "seed": 3, "base_hp": [0, 0], "money": [30, 30], "action_count": 36, "invalid_actions": 0, "invalid_action_rate": 0.0, "damage_dealt": [120, 120]}

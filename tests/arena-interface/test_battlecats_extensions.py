@@ -40,7 +40,7 @@ def _lines(game):
 class ReasonTests(unittest.TestCase):
     def test_spawn_cooldown_is_a_reason(self):
         self.assertIn("spawn_cooldown", v.INVALID_REASONS)
-        self.assertEqual(v.INVALID_REASONS[-1], "spawn_cooldown")  # 既存の並びは変えず末尾に足す
+        self.assertEqual(v.INVALID_REASONS.index("spawn_cooldown"), 12)  # 既存の並びは変えず末尾に足した(0.2)。以降の追加はその後ろ
         ev = {"tick": 4, "event": "invalid_action", "player": 0, "reason": "spawn_cooldown"}
         self.assertEqual(v.validate_event(ev), [])
         self.assertEqual(v.validate_event(ev, "clash"), [])
@@ -143,14 +143,15 @@ class SummaryMetricsTests(unittest.TestCase):
 
 class VersionTests(unittest.TestCase):
     def test_minor_raised_for_new_enum_values(self):
-        self.assertEqual(SCHEMA_VERSION, "0.2")
+        # 0.2 で MINOR を上げた。以降の追加(0.3)でも MAJOR は 0 のまま、0.2 は受け入れ続ける
+        self.assertEqual(SCHEMA_VERSION, "0.3")
 
     def test_old_data_still_accepted(self):
         for ver in ("0.0", "0.1", "0.2"):
             self.assertEqual(v.validate_summary(dict(BC_SUM, schema_version=ver)), [], ver)
             _, game = v.validate_replay_line({"type": "header", "schema_version": ver, "game": "battlecats", "seed": 1})
             self.assertEqual(game, "battlecats")
-        self.assertTrue(v.validate_summary(dict(BC_SUM, schema_version="0.3")))
+        self.assertTrue(v.validate_summary(dict(BC_SUM, schema_version="0.4")))
 
     def test_bundled_samples_still_valid(self):
         for game in ("battlecats", "clash"):

@@ -14,7 +14,7 @@ python -m unittest discover -s tests/play-console -p "test_*.py"
 
 ## プロジェクトからの独立
 
-- テストは `play-console/` の中に置かず、このフォルダだけで完結する。`helpers.py` がリポジトリのルートを探して、`play-console` と依存ノード(`arena-interface`、`game-battlecats/mock`、`game-clash/mock`、`agent-loop/mock`)のフォルダと、本物のにゃんこ型エンジン・既定のボットのある `game-battlecats` を `sys.path` に足す
+- テストは `play-console/` の中に置かず、このフォルダだけで完結する。`helpers.py` がリポジトリのルートを探して、`play-console` と依存ノード(`arena-interface`、`game-battlecats/mock`、`game-clash/mock`、`agent-loop/mock`)のフォルダと、本物のにゃんこ型エンジン・既定のボットのある `game-battlecats`、本物のクラクラ型エンジン・既定のボットのある `game-clash` を `sys.path` に足す
 - パッケージのインストールや外部ライブラリは要らない。このフォルダを丸ごと消してもコンソール本体は動く
 - 入力は入力スクリプト(`ScriptInput`)や `io.StringIO`、出力は `io.StringIO` で行い、人の入力を待たない。一時ファイルは `tempfile` で作って後始末する
 
@@ -33,7 +33,9 @@ python -m unittest discover -s tests/play-console -p "test_*.py"
 | `test_human.py` | 人間ボット | 実際のモックエンジンでの判断ループ、判断を消費しない入力、行動結果とイベント要約の表示、投了と入力終端 |
 | `test_session.py` | 1試合の実行 | 開始表示、両ゲーム・両陣営の通し、投了、リプレイの保存、疑似プレイの通し(スクリプト切れ・決定論・相手の無効な行動) |
 | `test_cli.py` | 起動オプション | 各オプションの反映、疑似プレイが入力待ちしないこと、指定の誤りで終了コード2、プレイ記録ファイル |
-| `test_engine_select.py` | エンジンの選択 | 既定はモックで出力が変わらない、`--engine real` で本物のエンジンの試合が進みリプレイが契約の検証を通る、本物のルールの説明とクールタイムの理由・残りtick、クラクラ型の `real` の拒否、既定のボットを相手に選べる |
+| `test_engine_select.py` | エンジンの選択 | 既定はモックで出力が変わらない、`--engine real` で本物のエンジンの試合が進みリプレイが契約の検証を通る、本物のルールの説明とクールタイムの理由・残りtick、クラクラ型の `real` を選べる、既定のボットを相手に選べる |
+| `test_clash_engine_select.py` | クラクラ型のエンジンの選択 | 既定はモックで出力が変わらない、`--engine real` で本物のエンジンの試合が進み対戦関数と同じ結果・リプレイが契約の検証を通る、本物のルールの説明(建物ごとの強化費用・兵舎と訓練時間・壁・ユニット同士の戦闘・壁を除く破壊率)、地形 `#` と兵舎の盤面・凡例、兵舎を含む操作一覧の番号、新しい理由の文と本物の値の補足、既定のボットを相手に選べる |
+| `test_contract_0_3.py` | 契約 0.3 の語彙 | 兵舎の名前と盤面の記号 `B`/`b`、理由 `no_barracks`・`building_limit` の文(分かるときは上限つき)、ヘルプの建設の一覧が契約の順でカタログにある建物だけ、モックのヘルプ・凡例に兵舎が出ない |
 | `test_examples.py` | 実例と操作ガイド | `play-console/examples/` の実例を README と同じコマンドで再生成して一致すること、実例に成功・無効・入力エラー・要約・結果が含まれること、README のコスト・無効理由・再生成コマンド |
 
 ## 実例が変わったとき

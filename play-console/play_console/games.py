@@ -70,7 +70,7 @@ GAMES = {
 
 
 # ゲームごとに選べるエンジン(先頭が既定)
-ENGINES = {"battlecats": ("mock", "real"), "clash": ("mock",)}
+ENGINES = {"battlecats": ("mock", "real"), "clash": ("mock", "real")}
 ENGINE_TITLES = {"mock": "モック", "real": "本物"}
 
 _REAL_GAMES = {}
@@ -81,6 +81,14 @@ def _preset_policy(name):
         from battlecats_bots import make_preset
         import battlecats_engine
         return make_preset(name, battlecats_engine.catalog(sc)).decide
+    return make
+
+
+def _clash_preset_policy(name):
+    def make(sc, p):
+        from clash_bots import make_preset
+        import clash_engine
+        return make_preset(name, clash_engine.catalog(sc)).decide
     return make
 
 
@@ -99,6 +107,24 @@ def _real_battlecats():
         policies=policies, default_opponent="counter", catalog_fn=battlecats_engine.catalog, engine="real")
 
 
+def _real_clash():
+    """本物のクラクラ型の定義。モックと同じ方針+既定のボット、既定の相手は balanced。
+
+    本物のエンジンは選ばれたときだけ読み込む(モックだけを使う側は game-clash の本物が無くても動く)。
+    """
+    import clash_engine
+    from clash_bots import PRESETS
+    mock = GAMES["clash"]
+    policies = dict(mock.policies)
+    policies.update({name: _clash_preset_policy(name) for name in PRESETS})
+    return dataclasses.replace(
+        mock, run_match=clash_engine.run_match, scenarios=clash_engine.SCENARIOS,
+        policies=policies, default_opponent="balanced", catalog_fn=clash_engine.catalog, engine="real")
+
+
+_REAL_FACTORIES = {"battlecats": _real_battlecats, "clash": _real_clash}
+
+
 def get_game(name, engine="mock"):
     """ゲーム名とエンジン名(既定はモック)の定義を返す。無ければ選べる値の一覧つきの ValueError。"""
     if name not in GAMES:
@@ -109,5 +135,5 @@ def get_game(name, engine="mock"):
     if engine == "mock":
         return GAMES[name]
     if name not in _REAL_GAMES:
-        _REAL_GAMES[name] = _real_battlecats()
+        _REAL_GAMES[name] = _REAL_FACTORIES[name]()
     return _REAL_GAMES[name]

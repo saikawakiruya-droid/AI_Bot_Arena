@@ -13,8 +13,8 @@ UNITS = {
     "battlecats": ("swordsman", "shield", "archer"),
     "clash": ("soldier", "archer"),
 }
-BUILDINGS = ("town_hall", "tower", "mine", "wall")
-BUILDABLE = ("tower", "mine", "wall")
+BUILDINGS = ("town_hall", "tower", "mine", "wall", "barracks")  # barracks は 0.3 で追加(兵舎)
+BUILDABLE = ("tower", "mine", "wall", "barracks")
 ACTIONS = {
     "battlecats": ("spawn", "upgrade_income", "wait"),
     "clash": ("build", "upgrade", "train", "deploy", "wait"),
@@ -24,11 +24,13 @@ INVALID_REASONS = (
     "insufficient_money", "unit_limit", "income_cap", "out_of_bounds",
     "occupied", "max_level", "no_trained_unit", "not_found",
     "spawn_cooldown",  # 0.2 で追加(召喚クールタイム中)
+    "no_barracks", "building_limit",  # 0.3 で追加(兵舎が無い・建物数の上限)
 )
 # サマリーの省略可能な追加指標(0.2)
 END_REASONS = ("base_destroyed", "max_ticks", "stopped", "aborted")  # 終わり方 end_reason
 SUMMARY_PAIR_INTS = ("base_damage_dealt", "unit_damage_dealt", "money_earned", "money_spent",
-                     "units_spawned", "units_lost", "kills")  # 陣営ごとの [int >= 0, int >= 0]
+                     "units_spawned", "units_lost", "kills",
+                     "buildings_destroyed")  # 陣営ごとの [int >= 0, int >= 0]。buildings_destroyed は 0.3 で追加
 UNIT_STAT_KEYS = ("spawned", "lost", "kills", "damage_dealt", "damage_taken")  # unit_stats の各種類の項目
 EVENTS = {
     "battlecats": {
@@ -113,10 +115,16 @@ def validate_observation(obs, game="battlecats"):
             m = obs["map"]
             if not (isinstance(m, dict) and _int(m.get("width")) and _int(m.get("height"))):
                 errs.append("observation: map needs int width,height")
+            elif "obstacles" in m:  # 省略可能な追加項目(0.3)
+                errs += validate_obstacles(m["obstacles"])
             for side in ("my_buildings", "enemy_buildings"):
                 for b in obs[side]:
                     if not (isinstance(b, dict) and b.get("type") in BUILDINGS and all(_int(b.get(k)) for k in ("id", "x", "y", "hp", "level"))):
                         errs.append(f"observation: bad building in {side}: {b}")
+        if "trained_units" in obs:  # 省略可能な追加項目(0.3)
+            errs += validate_trained_units(obs["trained_units"], game)
+        if "training" in obs:  # 省略可能な追加項目(0.3)
+            errs += validate_training(obs["training"], game)
     if "operator_notes" in obs:  # 省略可能な追加項目(後方互換)。あるときだけ形を確かめる
         errs += validate_operator_notes(obs["operator_notes"])
     if "spawn_cooldowns" in obs:  # 省略可能な追加項目(後方互換)
@@ -147,6 +155,36 @@ def validate_spawn_cooldowns(value, game="battlecats"):
         elif not (_int(n) and n >= 0):
             errs.append(f"observation: spawn_cooldowns[{k!r}] must be int >= 0")
     return errs
+
+
+def validate_trained_units(value, game="clash"):
+    """観測の省略可能な追加項目 trained_units: {ユニットの種類(UNITS[game]): 訓練済みの数(int >= 0)}"""
+    if not isinstance(value, dict):
+        return ["observation: trained_units must be an object"]
+    errs = []
+    for k, n in value.items():
+        if k not in UNITS[game]:
+            errs.append(f"observation: trained_units key {k!r} not in {UNITS[game]}")
+        elif not _nonneg_int(n):
+            errs.append(f"observation: trained_units[{k!r}] must be int >= 0")
+    return errs
+
+
+def validate_training(value, game="clash"):
+    """観測の省略可能な追加項目 training: [{"unit": UNITS[game], "remaining": 残りtick(int >= 0)}](訓練中の列)"""
+    if not isinstance(value, list):
+        return ["observation: training must be list"]
+    return [f"observation: bad training entry {e!r} (needs unit in {UNITS[game]}, remaining int >= 0)"
+            for e in value
+            if not (isinstance(e, dict) and e.get("unit") in UNITS[game] and _nonneg_int(e.get("remaining")))]
+
+
+def validate_obstacles(value):
+    """観測の map の省略可能な追加項目 obstacles: [[x, y], ...](地形のマス。x, y は int)"""
+    if not isinstance(value, list):
+        return ["observation: map.obstacles must be list"]
+    return [f"observation: bad obstacle {c!r} (needs [int x, int y])"
+            for c in value if not (isinstance(c, list) and len(c) == 2 and all(_int(e) for e in c))]
 
 
 def _nonneg_int(x):

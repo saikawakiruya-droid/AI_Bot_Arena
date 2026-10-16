@@ -238,9 +238,9 @@ def render_spectator_board(game, obs0, cat):
     return render.render_board(game, obs0, cat, 0)
 
 
-def spectator_legend(game):
-    """盤面の凡例(大文字=先手、小文字=後手)。"""
-    return (render.render_legend(game)
+def spectator_legend(game, cat=None):
+    """盤面の凡例(大文字=先手、小文字=後手)。兵舎・地形はカタログにあるときだけ載る(play-console と同じ)。"""
+    return (render.render_legend(game, cat)
             .replace("大文字=あなた 小文字=相手", "大文字=先手 小文字=後手")
             .replace("あなたが建設できる空きマス", "先手が建設できる空きマス"))
 

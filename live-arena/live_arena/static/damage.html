@@ -209,7 +209,7 @@ td.dmg { color: var(--pink); font-weight: 700; }
     "battlecats": {"swordsman": "剣士", "shield": "盾兵", "archer": "弓兵"},
     "clash": {"soldier": "兵士", "archer": "弓兵"}
   };
-  var BUILDING_NAMES = {"town_hall": "タウンホール", "tower": "防衛塔", "mine": "鉱山", "wall": "壁"};
+  var BUILDING_NAMES = {"town_hall": "タウンホール", "tower": "防衛塔", "mine": "鉱山", "wall": "壁", "barracks": "兵舎"};
   var DECIDED_BY_TEXT = {
     "agent": "エージェント", "human": "人間", "approved": "エージェント提案・人間が承認",
     "replaced": "エージェント提案・人間が差し替え", "changed_to_wait": "エージェント提案・人間が待機に変更",
@@ -235,14 +235,20 @@ td.dmg { color: var(--pink); font-weight: 700; }
     if (ev.event === "spawn" || ev.event === "deploy") { if (ev.id !== undefined) m.units[ev.id] = ev.unit; return null; }
     if (ev.event === "build" || ev.event === "destroyed") { if (ev.id !== undefined) m.buildings[ev.id] = ev.building; return null; }
     if (!isDamage(e)) return null;
+    // 本物のクラクラ型のイベントは attacker・target が種類("unit" / "building")で、id が攻撃者の ID
+    var kinds = ev.attacker !== undefined;
+    var byBuilding = ev.attacker === "building";
     var row = {
       seq: e.seq, tick: e.tick, player: ev.player, targetPlayer: ev.target_player, name: ev.event,
-      // 攻撃したユニットの ID は由来から(由来が無ければ本物のエンジンのイベントの id から)
+      // 攻撃したユニット・建物の ID は由来から(由来が無ければ本物のエンジンのイベントの id から)
       unit: ev.unit === undefined ? null : ev.unit,
+      building: byBuilding && ev.building !== undefined ? ev.building : null,
       unitId: cause.unit_id !== undefined ? cause.unit_id
-        : (cause.building_id === undefined && ev.id !== undefined ? ev.id : null),
-      buildingId: cause.building_id === undefined ? null : cause.building_id,
-      target: ev.target === undefined ? null : ev.target, targetId: ev.target_id === undefined ? null : ev.target_id,
+        : (cause.building_id === undefined && !byBuilding && ev.id !== undefined ? ev.id : null),
+      buildingId: cause.building_id !== undefined ? cause.building_id : (byBuilding && ev.id !== undefined ? ev.id : null),
+      target: kinds || ev.target === undefined ? null : ev.target,
+      targetKind: kinds && ev.target !== undefined ? ev.target : null,
+      targetId: ev.target_id === undefined ? null : ev.target_id,
       damage: Number(ev.damage) || 0, hp: ev.hp === undefined ? null : ev.hp, decision_id: e.decision_id || null
     };
     var i = m.rows.length;
@@ -256,6 +262,21 @@ td.dmg { color: var(--pink); font-weight: 700; }
     return f.decision === "none" ? r.decision_id === null : r.decision_id === f.decision;
   }
   function matches(r, f) { return sideOk(r, f) && decisionOk(r, f); }
+  // 画面用の状態(観測)から建物・ユニットの種類を覚える(最初からある建物はイベントに出ないため)。覚えた名前が増えたら true
+  function learn(m, snap) {
+    var changed = false;
+    function put(table, list) {
+      (Array.isArray(list) ? list : []).forEach(function (x) {
+        if (x && x.id !== undefined && x.type !== undefined && table[x.id] !== x.type) { table[x.id] = x.type; changed = true; }
+      });
+    }
+    ((snap && snap.observations) || []).forEach(function (o) {
+      if (!o) return;
+      put(m.buildings, o.my_buildings); put(m.buildings, o.enemy_buildings);
+      put(m.units, o.my_units); put(m.units, o.enemy_units);
+    });
+    return changed;
+  }
   function rows(m, f) { return m.rows.filter(function (r) { return matches(r, f); }); }
   // 表示中の回数・合計、陣営ごとの合計(全体)、由来の判断ごとの合計(陣営の絞り込みだけを反映、多い順)
   function totals(m, f) {
@@ -283,12 +304,21 @@ td.dmg { color: var(--pink); font-weight: 700; }
   function unitText(m, r) {
     if (r.unit !== null) return unitName(m, r.unit) + (r.unitId !== null ? "(ID " + r.unitId + ")" : "");
     if (r.unitId !== null) return (m.units[r.unitId] ? unitName(m, m.units[r.unitId]) : "ユニット") + "(ID " + r.unitId + ")";
-    if (r.buildingId !== null) return (m.buildings[r.buildingId] ? buildingName(m.buildings[r.buildingId]) : "建物") + "(ID " + r.buildingId + ")";
+    if (r.buildingId !== null) {
+      var b = r.building || m.buildings[r.buildingId];
+      return (b ? buildingName(b) : "建物") + "(ID " + r.buildingId + ")";
+    }
     return "—";
   }
   function targetText(m, r) {
     if (r.name === "base_hit") return "基地";
     if (r.target !== null) return unitName(m, r.target) + (r.targetId !== null ? "(ID " + r.targetId + ")" : "");
+    if (r.targetKind === "unit" && r.targetId !== null) {
+      return (m.units[r.targetId] ? unitName(m, m.units[r.targetId]) : "ユニット") + "(ID " + r.targetId + ")";
+    }
+    if (r.targetKind === "building" && r.targetId !== null) {
+      return (m.buildings[r.targetId] ? buildingName(m.buildings[r.targetId]) : "建物") + "(ID " + r.targetId + ")";
+    }
     if (r.targetId !== null) {
       // 建物からの攻撃の対象はユニット、ユニットからの攻撃の対象は建物
       if (r.buildingId !== null && m.units[r.targetId]) return unitName(m, m.units[r.targetId]) + "(ID " + r.targetId + ")";
@@ -309,7 +339,7 @@ td.dmg { color: var(--pink); font-weight: 700; }
     return { decision: q.get("decision") || "all" };
   }
   root.DamageModel = {
-    create: create, reset: reset, add: add, isDamage: isDamage, rows: rows, matches: matches, totals: totals,
+    create: create, reset: reset, add: add, learn: learn, isDamage: isDamage, rows: rows, matches: matches, totals: totals,
     unitText: unitText, targetText: targetText, decisionLabel: decisionLabel, parseQuery: parseQuery
   };
 })(globalThis);
@@ -340,9 +370,8 @@ td.dmg { color: var(--pink); font-weight: 700; }
     var tr = h("tr", r.decision_id ? "" : "world");
     tr.appendChild(h("td", "tick", "t" + r.tick));
     var who = h("td"); who.appendChild(h("span", "who " + (r.player === 0 ? "p0" : "p1"), SIDES[r.player] || "—")); tr.appendChild(who);
-    tr.appendChild(h("td", null, DM.unitText(model, r)));
-    var target = DM.targetText(model, r);
-    tr.appendChild(h("td", null, (SIDES[r.targetPlayer] ? SIDES[r.targetPlayer] + "の" : "") + target));
+    var unitTd = h("td", "who-unit", DM.unitText(model, r)); tr.appendChild(unitTd);
+    var targetTd = h("td", "who-target", targetLabel(r)); tr.appendChild(targetTd);
     tr.appendChild(h("td", "num dmg", r.damage));
     tr.appendChild(h("td", "num", r.hp === null ? "—" : r.hp));
     var dec = h("td");
@@ -352,6 +381,16 @@ td.dmg { color: var(--pink); font-weight: 700; }
     dec.appendChild(b); tr.appendChild(dec);
     tr.hidden = !DM.matches(r, filter);
     return tr;
+  }
+  function targetLabel(r) { return (SIDES[r.targetPlayer] ? SIDES[r.targetPlayer] + "の" : "") + DM.targetText(model, r); }
+  // 状態から名前を覚えたら、表示済みの行の攻撃者・対象の名前を書き直す
+  function relabelRows() {
+    model.rows.forEach(function (r) {
+      var tr = rowEls[r.seq];
+      if (!tr) return;
+      tr.querySelector(".who-unit").textContent = DM.unitText(model, r);
+      tr.querySelector(".who-target").textContent = targetLabel(r);
+    });
   }
   function addRow(r) {
     var tr = rowEl(r);
@@ -425,6 +464,7 @@ td.dmg { color: var(--pink); font-weight: 700; }
   function applySnapshot(s) {
     if (!s) return;
     model.game = s.game || null;
+    if (DM.learn(model, s)) relabelRows();
     var has = s.match_id !== null && s.match_id !== undefined && s.run_state !== "idle";
     $("match-title").textContent = has ? [s.title || s.game, s.scenario ? "シナリオ " + s.scenario : "",
       s.seed !== null && s.seed !== undefined ? "シード " + s.seed : ""].filter(Boolean).join(" / ") : "試合なし";

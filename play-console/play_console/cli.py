@@ -25,17 +25,17 @@ class _Parser(argparse.ArgumentParser):
 def build_parser():
     p = _Parser(
         prog="play.py",
-        description="にゃんこ型・クラクラ型の試合(既定はモックエンジン、--engine real で本物のにゃんこ型)を、人間がコンソールから1陣営ぶん操作する。"
+        description="にゃんこ型・クラクラ型の試合(既定はモックエンジン、--engine real で本物のエンジン)を、人間がコンソールから1陣営ぶん操作する。"
                     "--script か --autopilot を指定すると疑似プレイ(入力待ちなし)、なければ対話モード。")
     p.add_argument("game", nargs="?", help="遊ぶゲーム: " + " / ".join(GAMES))
     p.add_argument("--engine", default="mock",
-                   help="エンジン: mock=モック、real=本物(既定 mock。real は battlecats だけ)")
+                   help="エンジン: mock=モック、real=本物(既定 mock)")
     p.add_argument("--side", default="0", help="自分の陣営: 0=先手、1=後手(既定 0)")
     p.add_argument("--scenario", help="シナリオ名(既定 basic)")
     p.add_argument("--seed", help="乱数シード(既定はシナリオの値)")
     p.add_argument("--max-ticks", help="最大tick数(既定はシナリオの値)")
     p.add_argument("--opponent", help="相手の方針(既定: battlecats は threshold(--engine real では counter)、"
-                                      "clash は script)")
+                                      "clash は script(--engine real では balanced))")
     p.add_argument("--script", metavar="FILE", help="入力スクリプト(1行に1入力、UTF-8)。疑似プレイになる")
     p.add_argument("--autopilot", metavar="NAME", help="自動操縦の方針。疑似プレイになる(スクリプトの後に使う)")
     p.add_argument("--transcript", metavar="FILE", help="プレイ記録(画面出力と同じ内容、UTF-8)の保存先")

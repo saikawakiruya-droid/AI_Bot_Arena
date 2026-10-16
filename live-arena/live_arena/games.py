@@ -6,12 +6,14 @@ play-console のゲーム定義(シナリオ・方針・カタログ・タイト
 エンジンはゲームごとに選べる(既定はモック)。選べるエンジンとエンジンごとのゲーム定義は
 play-console(play_console.games の ENGINES・get_game)のものをそのまま使う。にゃんこ型の本物の
 エンジン(battlecats_engine)の方針はモックと同じ名前に既定のボットを足したもの、既定の相手は counter。
+クラクラ型の本物のエンジン(clash_engine)も同じく、既定のボット(clash_bots)を足し、既定の相手は balanced。
 """
 from dataclasses import dataclass
 from typing import Any, Callable
 
 import battlecats_engine
 import battlecats_mock
+import clash_engine
 import clash_mock
 from play_console.games import ENGINES, GameSpec, get_game
 
@@ -20,7 +22,8 @@ from .config import DEFAULT_SPEED, MODES, OPERATORS, SPEEDS
 # (ゲーム名, エンジン名) -> 段階実行の試合オブジェクトのクラス
 _MATCH_CLASSES = {("battlecats", "mock"): battlecats_mock.Match,
                   ("clash", "mock"): clash_mock.Match,
-                  ("battlecats", "real"): battlecats_engine.Match}
+                  ("battlecats", "real"): battlecats_engine.Match,
+                  ("clash", "real"): clash_engine.Match}
 
 
 @dataclass(frozen=True)

@@ -15,6 +15,9 @@ SIGNATURES = {
         "validate_observation": "(obs, game='battlecats')",
         "validate_operator_notes": "(notes)",
         "validate_spawn_cooldowns": "(value, game='battlecats')",
+        "validate_trained_units": "(value, game='clash')",
+        "validate_training": "(value, game='clash')",
+        "validate_obstacles": "(value)",
         "validate_summary_metrics": "(sm, game='battlecats')",
         "validate_cause": "(cause)",
         "validate_action": "(action, game='battlecats')",
@@ -51,8 +54,8 @@ class PublicApiTests(unittest.TestCase):
         for name in CONSTANTS:
             self.assertTrue(hasattr(validate, name), name)
         self.assertEqual(http_client.MAX_BODY, 65536)
-        self.assertEqual(arena_interface.SCHEMA_VERSION, "0.2")
-        self.assertEqual(validate.SCHEMA_VERSION, "0.2")
+        self.assertEqual(arena_interface.SCHEMA_VERSION, "0.3")
+        self.assertEqual(validate.SCHEMA_VERSION, "0.3")
         self.assertTrue(issubclass(http_client.AgentHttpError, RuntimeError))
 
 
