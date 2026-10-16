@@ -10,7 +10,7 @@ UNIT_NAMES = {
     "clash": {"soldier": "兵士", "archer": "弓兵"},
 }
 
-BUILDING_NAMES = {"town_hall": "タウンホール", "tower": "防衛塔", "mine": "鉱山", "wall": "壁"}
+BUILDING_NAMES = {"town_hall": "タウンホール", "tower": "防衛塔", "mine": "鉱山", "wall": "壁", "barracks": "兵舎"}
 
 ACTION_TEXT = {
     "battlecats": {"spawn": "召喚", "upgrade_income": "収入アップ", "wait": "待機"},
@@ -32,6 +32,8 @@ REASON_TEXT = {
     "no_trained_unit": "訓練済みのユニットがありません",
     "not_found": "指定した建物が見つかりません(自分の建物のIDを指定してください)",
     "spawn_cooldown": "召喚の待ち時間(クールタイム)中です",
+    "no_barracks": "兵舎がありません",
+    "building_limit": "この建物は今のタウンホールのレベルではこれ以上建てられません",
 }
 
 # 無効理由の補足(値が得られたときだけ REASON_TEXT の後ろに足す。str.format の名前つき引数)
@@ -42,6 +44,7 @@ REASON_DETAIL = {
     "out_of_bounds": "(建設できる範囲は x={x0}〜{x1}、y=0〜{ymax}。盤面は 幅{width}×高さ{height})",
     "max_level": "(最大レベル {max_level})",
     "spawn_cooldown": "(あと {remaining} tick)",
+    "building_limit": "(上限 {limit})",
 }
 # 出撃の範囲外(建設範囲は関係ない)で使う、盤面の大きさだけの補足
 BOARD_DETAIL = "(盤面は 幅{width}×高さ{height}、x=0〜{xmax}、y=0〜{ymax})"
@@ -162,6 +165,19 @@ def _needed_money(game, action, obs, cat):
     return None
 
 
+def _building_limit(kind, obs, cat):
+    """自分のタウンホールのレベルでの建物数の上限(カタログの town_hall.levels[].limits と観測から)。分からなければ None。"""
+    hall = next((b for b in (obs or {}).get("my_buildings") or () if isinstance(b, dict)
+                 and b.get("type") == "town_hall"), None)
+    levels = _get(cat, "town_hall", "levels")
+    level = hall.get("level") if hall else None
+    if not (isinstance(levels, list) and isinstance(level, int) and not isinstance(level, bool)
+            and 1 <= level <= len(levels)):
+        return None
+    limit = _get(levels[level - 1], "limits", kind)
+    return limit if isinstance(limit, int) and not isinstance(limit, bool) else None
+
+
 def _reason_detail(game, reason, action, obs, cat, money):
     """無効理由の補足(値が得られなければ空文字)。"""
     action = action if isinstance(action, dict) else {}
@@ -181,6 +197,9 @@ def _reason_detail(game, reason, action, obs, cat, money):
         left = cds.get(action.get("unit")) if isinstance(cds, dict) else None
         ok = isinstance(left, int) and not isinstance(left, bool) and left > 0
         vals = {"remaining": left} if ok else None
+    elif reason == "building_limit" and action.get("action") == "build":
+        limit = _building_limit(action.get("building"), obs, cat)
+        vals = None if limit is None else {"limit": limit}
     elif reason == "max_level":
         mx = _get(cat, "upgrade", "max_level")
         vals = None if mx is None else {"max_level": mx}
@@ -386,6 +405,12 @@ def _battlecats_help(cat):
     return lines
 
 
+def _buildable(blds):
+    """建設の一覧に載せる建物: 契約の BUILDABLE の順で、カタログに載っているもの(モックに兵舎は無い)。"""
+    from arena_interface.validate import BUILDABLE
+    return [b for b in BUILDABLE if b in blds]
+
+
 def _clash_help(cat, obs):
     units, blds, up = cat.get("units", {}), cat.get("buildings", {}), cat.get("upgrade", {})
     mp, ranges = cat.get("map", {}), cat.get("build_x_range") or []
@@ -396,7 +421,7 @@ def _clash_help(cat, obs):
     else:
         build_range = "、".join(f"{label} x={r[0]}〜{r[1]}" for label, r in zip(("先手", "後手"), ranges))
     lines = ["[操作一覧](コマンド  説明(コスト))"]
-    for b in ("tower", "mine", "wall"):
+    for b in _buildable(blds):
         lines.append(_cmd(f"build {b} <x> <y>", f"{BUILDING_NAMES[b]}を建設({_get(blds, b, 'cost')}円)"))
     lines.append(_cmd("upgrade <建物ID>", f"建物を強化({up.get('cost_per_level')}円×現在のレベル、"
                                          f"最大レベル {up.get('max_level')})"))
@@ -424,7 +449,7 @@ def _clash_help(cat, obs):
         f"最大tick({cat.get('max_ticks')})で終われば相手の建物を多く壊した方の勝ち",
         "[盤面の見方]",
         "  上の目盛りが x(十の位・一の位)、左の目盛りが y。大文字=あなた、小文字=相手",
-        "  H=タウンホール T=防衛塔 M=鉱山 W=壁 S=兵士 A=弓兵 *=重なり",
+        f"  H=タウンホール T=防衛塔 M=鉱山 W=壁{' B=兵舎' if 'barracks' in blds else ''} S=兵士 A=弓兵 *=重なり",
         "  .=あなたが建設できる空きマス ,=それ以外の空きマス",
     ]
     return lines

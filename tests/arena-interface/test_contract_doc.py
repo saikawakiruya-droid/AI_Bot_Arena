@@ -19,7 +19,8 @@ DOC = ROOT / "arena-interface" / "CONTRACT.md"
 # 既知の省略可能な追加項目(Requirement 9.5)
 EXTENSIONS = ("cause", "action_seq", "unit_id", "building_id", "operator_notes", "aborted", "base_hp",
               "destruction_pct", "scenario", "map", "name", "source", "spawn_cooldowns",
-              "resource_efficiency", "invalid_reasons", "unit_stats", "end_reason")
+              "resource_efficiency", "invalid_reasons", "unit_stats", "end_reason",
+              "trained_units", "training", "obstacles", "buildings_destroyed")
 
 
 def text():

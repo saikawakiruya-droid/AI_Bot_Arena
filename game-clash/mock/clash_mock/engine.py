@@ -137,7 +137,9 @@ class ClashArena:
                 action = {"action": "wait"}
         else:
             name = action["action"]
-            if name == "build":
+            if name == "build" and action["building"] not in BUILD:
+                reason = "unknown_building"  # 契約の形式は通るが、モックの表に無い建物(0.3 の barracks)
+            elif name == "build":
                 x, y = action["x"], action["y"]
                 cost = BUILD[action["building"]][1]
                 if not (0 <= x < self.sc.width and 0 <= y < self.sc.height) or not self._own_half(p, x):

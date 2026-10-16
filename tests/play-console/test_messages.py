@@ -31,7 +31,8 @@ class CatalogCoverageTests(unittest.TestCase):
     def test_building_names_cover_contract(self):
         self.assertEqual(set(m.BUILDING_NAMES), set(v.BUILDINGS))
         self.assertEqual(m.BUILDING_NAMES,
-                         {"town_hall": "タウンホール", "tower": "防衛塔", "mine": "鉱山", "wall": "壁"})
+                         {"town_hall": "タウンホール", "tower": "防衛塔", "mine": "鉱山", "wall": "壁",
+                          "barracks": "兵舎"})
 
     def test_action_text_covers_contract(self):
         self.assertEqual(set(m.ACTION_TEXT), set(v.GAMES))
@@ -421,6 +422,9 @@ class HelpTextTests(unittest.TestCase):
         for s in self.SECTIONS:
             self.assertIn(s, text)
         for b in v.BUILDABLE:
+            if b not in CL_CAT["buildings"]:  # 契約にあってもモックが建てられない建物(兵舎)は載せない
+                self.assertNotIn(f"build {b} <x> <y>", text)
+                continue
             self.assertIn(f"build {b} <x> <y>", text)
             self.assertIn(f"{m.BUILDING_NAMES[b]}を建設({CL_CAT['buildings'][b]['cost']}円)", text)
         for u, name in m.UNIT_NAMES["clash"].items():
