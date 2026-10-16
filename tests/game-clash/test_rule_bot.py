@@ -154,6 +154,22 @@ class TestCatalogSkip(unittest.TestCase):
         self.assertEqual(RuleBot(d2, catalog=CAT).decide(obs(player=1)), deploy("soldier", 14, 5))
         self.assertEqual(RuleBot(d2).decide(obs(player=1)), build("tower", 18, 6))
 
+    def test_catalog_of_smaller_board_judged_on_observed_board(self):
+        """基本(幅20)のカタログで作ったボットも、幅30の盤面の後手では範囲を盤面に合わせて判定する。"""
+        wide = {"width": 30, "height": 16, "obstacles": []}
+        o = obs(player=1, map=wide)
+        o["my_buildings"] = [{"id": 2, "type": "town_hall", "x": 28, "y": 8, "hp": 600, "level": 1}]
+        o["enemy_buildings"] = [{"id": 1, "type": "town_hall", "x": 1, "y": 8, "hp": 600, "level": 1}]
+        # 先手から見た (5,6) は後手では (24,6)。幅30の後手の建設範囲は x 18..29(幅20のカタログでは 12..19)
+        d = doc(("always", build("barracks", 5, 6)), ("always", WAIT))
+        self.assertEqual(RuleBot(d, catalog=CAT).decide(o), build("barracks", 24, 6))
+        # 先手から見た (9,6) は後手では (20,6)。幅30の後手の出撃範囲は x 15..29
+        d2 = doc(("always", deploy("soldier", 9, 6)), ("always", WAIT))
+        self.assertEqual(RuleBot(d2, catalog=CAT).decide(o), deploy("soldier", 20, 6))
+        # 盤面に合わせた範囲の外は飛ばす(幅30の後手の建設範囲は x 18 から)
+        d3 = doc(("always", build("barracks", 12, 6)), ("always", WAIT))
+        self.assertEqual(RuleBot(d3, catalog=CAT).decide(o), WAIT)
+
     def test_all_skipped_waits(self):
         self.assertEqual(RuleBot(doc(("always", ARCHER)), catalog=CAT).decide(obs(money=0)), WAIT)
 
