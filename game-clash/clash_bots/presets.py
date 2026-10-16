@@ -18,15 +18,15 @@ SAMPLE_PATH = pathlib.Path(__file__).resolve().parent / "samples" / "rule_sample
 WAIT = {"action": "wait"}
 
 # --- 閾値 ---
-RUSH_WAVE = 3                # rush: 訓練済みの兵士がこの数たまったら出撃を始める
+RUSH_WAVE = 2                # rush: 訓練済みの兵士がこの数たまったら出撃を始める
 RUSH_MINE_MONEY = 160        # rush: 兵舎があり資金がこれ以上なら鉱山を1つ建てる
 TURTLE_WAVE = 8              # turtle: 訓練済みの弓兵がこの数たまったら一斉に出撃する
 TURTLE_ATTACK_TICK = 250     # turtle: タウンホールが最大レベルでなくても、この tick 以降は攻めの準備に入る
 TURTLE_WALLS = 6             # turtle: タウンホールの前に並べる壁の数
 ECO_ATTACK_TICK = 220        # eco: この tick 以降(またはタウンホールが最大レベル)は兵舎を建てて攻める
-ECO_WAVE = 10                # eco: 訓練済みの数がこれだけたまったら大きな波で出撃する
+ECO_WAVE = 8                 # eco: 訓練済みの数がこれだけたまったら大きな波で出撃する
 BALANCED_WAVE = 4            # balanced: 訓練済みの数がこれだけたまったら出撃する
-BALANCED_DEFEND_DEPTH = 0.5  # balanced: 敵ユニットが自陣の端から盤面の幅のこの割合以内に来たら迎撃する
+BALANCED_DEFEND_DEPTH = 0.3  # balanced: 敵ユニットが自陣の端から盤面の幅のこの割合以内に来たら迎撃する
 
 
 # --- 陣営から見た座標の補助 ---
@@ -94,7 +94,18 @@ class _Side:
 
     # 行動の候補
     def build(self, kind, own_x, dys):
-        return [{"action": "build", "building": kind, "x": self.x(own_x), "y": self.y(dy)} for dy in dys]
+        """建設の候補(資金・建物数の上限・空きで明らかに建てられないものは先に除く。最終判定は can_execute)。"""
+        cost = ((self.cat.get("buildings") or {}).get(kind) or {}).get("cost") or 0
+        if self.obs.get("money", 0) < cost:
+            return []
+        levels = (self.cat.get("town_hall") or {}).get("levels") or []
+        if 1 <= self.th_level() <= len(levels):
+            limit = (levels[self.th_level() - 1].get("limits") or {}).get(kind)
+            if limit is not None and self.count(kind) >= limit:
+                return []
+        x = self.x(own_x)
+        cells = dict.fromkeys(self.y(dy) for dy in dys)   # 重なりを除き、順を保つ
+        return [{"action": "build", "building": kind, "x": x, "y": y} for y in cells if (x, y) not in self.taken]
 
     def deploy(self, unit, own_x, dys):
         return [{"action": "deploy", "unit": unit, "x": self.x(own_x), "y": self.y(dy)} for dy in dys]
