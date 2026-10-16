@@ -13,7 +13,8 @@ import helpers  # noqa: F401  sys.path の設定
 from helpers import Raider, Turtle, drive, fingerprint
 
 from agent_mock import AgentMock, ClashScriptPolicy, FixedPolicy, RandomPolicy  # noqa: E402
-from clash_engine import Match, SCENARIOS, rules, run_match  # noqa: E402
+from clash_bots import PRESETS, make_preset  # noqa: E402
+from clash_engine import Match, SCENARIOS, catalog, rules, run_match  # noqa: E402
 
 WAIT = {"action": "wait"}
 
@@ -99,6 +100,21 @@ class MirrorTests(unittest.TestCase):
                     w = ab.summary["winner"]
                     self.assertEqual(ba.summary["winner"], None if w is None else 1 - w)
                     self.assertEqual(ab.summary["destruction_pct"][::-1], ba.summary["destruction_pct"])
+
+    def test_preset_mirror_matches_stay_mirrored_without_spread(self):
+        """既定のボット同士(同じボット・基本のカタログ)を揺らぎ 0 で回すと、毎 tick の状態が左右反転・陣営入れ替えで
+        自分自身と一致し、引き分けになる。先手・後手の差はダメージの揺らぎの割り当て(攻撃者の ID 順)だけから生じ、
+        揺らぎは攻撃者ごとに独立な一様乱数なので、どちらの陣営にも偏らない。"""
+        with mock.patch.object(rules, "DAMAGE_SPREAD", 0):
+            for name in ("basic", "wide"):
+                sc = dataclasses.replace(SCENARIOS[name], state_interval=1)
+                for preset in PRESETS:
+                    cat = catalog("basic")
+                    r = run_match([make_preset(preset, cat), make_preset(preset, cat)], sc)
+                    for st in r.states:
+                        self.assertEqual(mirrored_state(st, sc.width), plain_state(st), (name, preset, st["tick"]))
+                    self.assertIsNone(r.summary["winner"], (name, preset))
+                    self.assertTrue(any(e["event"] == "deploy" for e in r.events), (name, preset))
 
     def test_moves_happen_in_mirror_test(self):
         """左右対称の確認が、建物とユニットの移動を実際に含む試合で行われている。"""
