@@ -122,5 +122,16 @@ class TestNoInfeasibleActions(unittest.TestCase):
                 self.assertIn("deploy", kinds, f"{name} seat={seat}")
 
 
+    def test_rule_sample_acts_on_wide_scenario_in_both_seats(self):
+        """基本シナリオのカタログで作った rule_sample も、広いシナリオの両配置で建設・訓練・出撃する。"""
+        for seat in (0, 1):
+            cat = catalog("basic")
+            bots = ([make_preset("rule_sample", cat), Waiter()] if seat == 0
+                    else [Waiter(), make_preset("rule_sample", cat)])
+            r = run_match(bots, scenario("wide", 1))
+            kinds = {a["action"]["action"] for a in r.actions if a["player"] == seat and a["valid"]}
+            self.assertTrue({"build", "train", "deploy"} <= kinds, f"seat={seat}: {kinds}")
+            self.assertEqual(r.summary["winner"], seat, f"seat={seat}")
+
 if __name__ == "__main__":
     unittest.main()

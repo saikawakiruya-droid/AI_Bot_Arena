@@ -6,10 +6,9 @@
 ルール型の rule_sample は samples/rule_sample_ja.txt のルール文から作る。
 各戦略の閾値は下の定数にまとめ、バランステストで確かめる(調整はここと rules.py の値だけで行う)。
 """
-import copy
 import pathlib
 
-from .feasibility import can_execute
+from .feasibility import can_execute, fit_to_board
 from .rule_bot import RuleBot
 from .script_bot import ScriptBot
 
@@ -46,14 +45,8 @@ class _Side:
         rng = (cat.get("build_x_range") or [[0, self.width * 2 // 5 - 1]])[0]
         self.depth = max(1, (rng[1] + 1) * self.width // cat_w)   # 建設範囲の幅
         self.half = self.width // 2                              # 出撃範囲の幅
-        self.cat = cat
-        if self.width != cat_w:
-            # カタログと盤面の大きさが違う(別のシナリオのカタログ)ときは、範囲を盤面に合わせた写しで判定する
-            self.cat = copy.deepcopy(cat)
-            w = self.width
-            self.cat["map"] = {"width": w, "height": self.height}
-            self.cat["build_x_range"] = [[0, self.depth - 1], [w - self.depth, w - 1]]
-            self.cat["deploy_x_range"] = [[0, self.half - 1], [self.half, w - 1]]
+        # カタログと盤面の大きさが違う(別のシナリオのカタログ)ときは、範囲を盤面に合わせた写しで判定する
+        self.cat = fit_to_board(cat, obs)
         self.taken = {(b.get("x"), b.get("y")) for side in ("my_buildings", "enemy_buildings")
                       for b in obs.get(side, []) if isinstance(b, dict)}
         self.taken |= {tuple(c) for c in (m.get("obstacles") or []) if isinstance(c, list) and len(c) == 2}

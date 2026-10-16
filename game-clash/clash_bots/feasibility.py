@@ -167,6 +167,30 @@ def _can_deploy(action, observation, catalog):
     return not _occupied(x, y, observation)
 
 
+def fit_to_board(catalog, observation):
+    """カタログの範囲(建設・出撃)を観測の盤面の大きさに合わせたもの。
+
+    盤面の幅がカタログの map.width と同じ(または分からない)なら catalog をそのまま返す。違えば
+    (別のシナリオのカタログ)、建設範囲の幅をカタログの割合で盤面の幅に比例させ、出撃範囲を盤面の半分にした
+    新しい辞書を返す(範囲は x の向きにしか依存しないので、高さは盤面のものに置き換えるだけ)。
+    """
+    if not isinstance(catalog, dict):
+        return catalog
+    w, h = _get(observation, "map", "width"), _get(observation, "map", "height")
+    cat_w = _get(catalog, "map", "width")
+    if not (_num(w) and _num(cat_w)) or w == cat_w or w <= 0 or cat_w <= 0:
+        return catalog
+    rng = _get(catalog, "build_x_range", 0)
+    end = rng[1] if isinstance(rng, list) and len(rng) == 2 and _num(rng[1]) else cat_w * 2 // 5 - 1
+    depth = max(1, (end + 1) * w // cat_w)
+    half = w // 2
+    out = dict(catalog)
+    out["map"] = {"width": w, "height": h if _num(h) else _get(catalog, "map", "height")}
+    out["build_x_range"] = [[0, depth - 1], [w - depth, w - 1]]
+    out["deploy_x_range"] = [[0, half - 1], [half, w - 1]]
+    return out
+
+
 _CHECKS = {"build": _can_build, "upgrade": _can_upgrade, "train": _can_train, "deploy": _can_deploy}
 
 

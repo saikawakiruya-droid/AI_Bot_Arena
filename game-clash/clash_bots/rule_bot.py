@@ -4,7 +4,8 @@
 - 条件をすべて満たした最初のルールの行動を返す。どれも選ばれなければ待機
 - ルールの座標は先手(左側)から見たもの。観測の player が 1 のとき、build・deploy の x を
   map.width - 1 - x に反転した行動を作る(幅は観測の map、無ければカタログの map から読む)
-- catalog があるとき、反転後の行動で can_execute が偽のルールは飛ばす
+- catalog があるとき、反転後の行動で can_execute が偽のルールは飛ばす(カタログの盤面の大きさが観測と違えば、
+  建設・出撃の範囲を観測の盤面に合わせて判定する。別のシナリオのカタログでも後手の範囲を取り違えない)
 - 状態を持たず、返す行動は毎回新しい辞書(同じ観測には常に同じ行動)
 
 エンジンは import せず、観測とカタログの辞書だけを使う。
@@ -14,7 +15,7 @@ import operator
 
 from arena_interface.validate import validate_rule_bot
 
-from .feasibility import can_execute
+from .feasibility import can_execute, fit_to_board
 from .rule_ja import GAME, parse_rules_ja
 
 _OPS = {">=": operator.ge, ">": operator.gt, "<=": operator.le, "<": operator.lt, "==": operator.eq, "!=": operator.ne}
@@ -100,11 +101,12 @@ class RuleBot:
 
     def decide(self, observation):
         observation = observation if isinstance(observation, dict) else {}
+        catalog = fit_to_board(self._catalog, observation)
         for r in self._rules:
             if not _holds(r["when"], observation):
                 continue
             action = _for_side(r["do"], observation, self._catalog)
-            if self._catalog is not None and not can_execute(action, observation, self._catalog):
+            if catalog is not None and not can_execute(action, observation, catalog):
                 continue
             return action
         return {"action": "wait"}
