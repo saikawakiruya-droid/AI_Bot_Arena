@@ -8,6 +8,7 @@
 | `arena-interface/` | `arena-interface/`(契約) | `python -m unittest discover -s tests/arena-interface -p "test_*.py"` |
 | [game-battlecats/](game-battlecats/README.md) | `game-battlecats/`(にゃんこ型の本物のエンジンとボット) | `python -m unittest discover -s tests/game-battlecats -p "test_*.py"` |
 | `game-battlecats_mock/` | `game-battlecats/mock/`(にゃんこ型モック) | `python -m unittest discover -s tests/game-battlecats_mock -p "test_*.py"` |
+| [game-clash/](game-clash/README.md) | `game-clash/`(クラクラ型の本物のエンジンとボット) | `python -m unittest discover -s tests/game-clash -p "test_*.py"` |
 | `game-clash_mock/` | `game-clash/mock/`(クラクラ型モック) | `python -m unittest discover -s tests/game-clash_mock -p "test_*.py"` |
 | `agent-loop_mock/` | `agent-loop/mock/`(ダミーエージェント) | `python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"` |
 | `minecraft-world_mock/` | `minecraft-world/mock/`(表示モック) | `python -m unittest discover -s tests/minecraft-world_mock -p "test_*.py"` |
