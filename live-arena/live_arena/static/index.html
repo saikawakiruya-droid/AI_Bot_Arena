@@ -367,18 +367,20 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
         <fieldset class="p0"><legend class="p0-text">先手</legend>
           <div class="grid-form">
             <label class="field"><span>操作者</span><select id="setup-operator-0"></select></label>
-            <label class="field"><span>エージェントの種類</span><select id="setup-agent-kind-0"><option value="policy">方針(内蔵)</option><option value="http">外部のエージェント(URL)</option></select></label>
+            <label class="field"><span>エージェントの種類</span><select id="setup-agent-kind-0"><option value="policy">方針(内蔵)</option><option value="http">外部のエージェント(URL)</option><option value="ollama">ローカルLLM(Ollama)</option></select></label>
             <label class="field"><span>方針</span><select id="setup-policy-0"></select></label>
             <label class="field" hidden><span>エージェントのURL</span><input id="setup-url-0" type="text" placeholder="http://127.0.0.1:8000/decide"></label>
+            <label class="field" hidden><span>ローカルLLMのモデル名</span><input id="setup-model-0" type="text" placeholder="qwen3.5:4b"></label>
             <label class="field"><span>応答の期限(秒)</span><input id="setup-timeout-0" type="number" min="0.1" step="0.1" value="10"></label>
           </div>
         </fieldset>
         <fieldset class="p1"><legend class="p1-text">後手</legend>
           <div class="grid-form">
             <label class="field"><span>操作者</span><select id="setup-operator-1"></select></label>
-            <label class="field"><span>エージェントの種類</span><select id="setup-agent-kind-1"><option value="policy">方針(内蔵)</option><option value="http">外部のエージェント(URL)</option></select></label>
+            <label class="field"><span>エージェントの種類</span><select id="setup-agent-kind-1"><option value="policy">方針(内蔵)</option><option value="http">外部のエージェント(URL)</option><option value="ollama">ローカルLLM(Ollama)</option></select></label>
             <label class="field"><span>方針</span><select id="setup-policy-1"></select></label>
             <label class="field" hidden><span>エージェントのURL</span><input id="setup-url-1" type="text" placeholder="http://127.0.0.1:8000/decide"></label>
+            <label class="field" hidden><span>ローカルLLMのモデル名</span><input id="setup-model-1" type="text" placeholder="qwen3.5:4b"></label>
             <label class="field"><span>応答の期限(秒)</span><input id="setup-timeout-1" type="number" min="0.1" step="0.1" value="10"></label>
           </div>
         </fieldset>
@@ -802,10 +804,17 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
   function selectedEngine() {
     return $("setup-engine").parentNode.hidden ? "mock" : ($("setup-engine").value || "mock");
   }
+  // 種類に応じて方針・URL・モデル名の欄を出し分ける。応答の期限が前の種類の既定のままなら新しい種類の既定にする
+  var KIND_TIMEOUT = { policy: "10", http: "10", ollama: "60" };
   function toggleAgentKind(p) {
-    var http = $("setup-agent-kind-" + p).value === "http";
-    $("setup-policy-" + p).parentNode.hidden = http;
-    $("setup-url-" + p).parentNode.hidden = !http;
+    var kind = $("setup-agent-kind-" + p).value;
+    $("setup-policy-" + p).parentNode.hidden = kind !== "policy";
+    $("setup-url-" + p).parentNode.hidden = kind !== "http";
+    $("setup-model-" + p).parentNode.hidden = kind !== "ollama";
+    var timeout = $("setup-timeout-" + p);
+    var prev = timeout.getAttribute("data-kind") || "policy";
+    if (timeout.value.trim() === "" || timeout.value === KIND_TIMEOUT[prev]) timeout.value = KIND_TIMEOUT[kind] || "10";
+    timeout.setAttribute("data-kind", kind);
   }
   function numOrNull(el, integer) {
     var v = el.value.trim();
@@ -820,8 +829,9 @@ details.bucket > summary { padding: 7px 10px; font-size: 13px; font-weight: 700;
       mode: $("setup-mode").value, speed: $("setup-speed").value,
       sides: [0, 1].map(function (p) {
         var kind = $("setup-agent-kind-" + p).value;
-        var agent = { kind: kind, timeout_s: numOrNull($("setup-timeout-" + p), false) || 10 };
+        var agent = { kind: kind, timeout_s: numOrNull($("setup-timeout-" + p), false) || (kind === "ollama" ? 60 : 10) };
         if (kind === "http") agent.url = $("setup-url-" + p).value.trim();
+        else if (kind === "ollama") agent.model = $("setup-model-" + p).value.trim();
         else if ($("setup-policy-" + p).value) agent.name = $("setup-policy-" + p).value;
         return { operator: $("setup-operator-" + p).value, agent: agent };
       }),

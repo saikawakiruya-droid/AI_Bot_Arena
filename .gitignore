@@ -10,3 +10,5 @@ api.txt
 game-battlecats/v0_1_import/AI_Bot_Arena_v0_1/logs/
 # runner の保存先(SQLite・リプレイ。生成物)
 runner/data/
+# local-llm-agent のベンチマークの既定の保存先(生成物)
+agent-loop/llm/results/

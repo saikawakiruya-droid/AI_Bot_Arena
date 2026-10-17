@@ -1,0 +1,22 @@
+{
+  "feature_name": "local-llm-agent",
+  "created_at": "2026-10-16T13:45:11Z",
+  "updated_at": "2026-10-17T09:13:19Z",
+  "language": "ja",
+  "phase": "implementation-complete",
+  "approvals": {
+    "requirements": {
+      "generated": true,
+      "approved": true
+    },
+    "design": {
+      "generated": true,
+      "approved": true
+    },
+    "tasks": {
+      "generated": true,
+      "approved": true
+    }
+  },
+  "ready_for_implementation": true
+}

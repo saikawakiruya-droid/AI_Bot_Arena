@@ -10,7 +10,7 @@ import threading
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 LIVE_DIR = ROOT / "live-arena"
-NODE_DIRS = ("arena-interface", "game-battlecats", "game-battlecats/mock", "game-clash", "game-clash/mock", "agent-loop/mock",
+NODE_DIRS = ("arena-interface", "game-battlecats", "game-battlecats/mock", "game-clash", "game-clash/mock", "agent-loop/mock", "agent-loop/llm",
              "play-console")
 
 for _p in (LIVE_DIR, *(ROOT / d for d in NODE_DIRS)):
