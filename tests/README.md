@@ -14,6 +14,7 @@
 | `minecraft-world_mock/` | `minecraft-world/mock/`(表示モック) | `python -m unittest discover -s tests/minecraft-world_mock -p "test_*.py"` |
 | [play-console/](play-console/README.md) | `play-console/`(フォルダ名はノード名のまま) | `python -m unittest discover -s tests/play-console -p "test_*.py"` |
 | [live-arena/](live-arena/README.md) | `live-arena/`(リアルタイム観戦・介入) | `python -m unittest discover -s tests/live-arena -p "test_*.py"` |
+| [local-llm-agent/](local-llm-agent/README.md) | `agent-loop/llm/`(ローカル LLM(Ollama)の LLM ボット・ベンチマーク)と live-arena の種類 `ollama` | `python -m unittest discover -s tests/local-llm-agent -p "test_*.py"`(実サーバーのテスト `test_live_ollama.py` は Ollama やモデルが無ければ自動でスキップ) |
 | [runner/](runner/README.md) | `runner/`(対戦実行基盤) | `python -m unittest discover -s tests/runner -p "test_*.py"`(Docker が必要なテストは Docker が無ければ自動でスキップ) |
 
 `tools/` はテストではなく、`arena-interface/samples/` のサンプルをモックから作り直すスクリプト(`make_samples.py`)の置き場。

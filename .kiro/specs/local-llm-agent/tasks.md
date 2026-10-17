@@ -127,14 +127,14 @@
   - 完了条件: `python -m unittest discover -s tests/local-llm-agent -p "test_live_arena_page.py"` と `python -m unittest discover -s tests/live-arena -p "test_*.py"` が成功する
   - _Requirements: 7.1, 7.5_
 
-- [ ] 7. 確認と仕上げ
+- [x] 7. 確認と仕上げ
 - [x] 7.1 実サーバーのテスト(サーバーやモデルが無ければ自動で飛ばす)を作る
   - サーバーに接続できない、または対象のモデル(環境変数で指定、無ければ候補モデルのうちサーバーにある最初のもの)が無ければ、理由を示して飛ばす
   - あるときは、にゃんこ型の観測1件で契約に適合する行動と計測値が返ること、短いシナリオの1試合が最後まで進むことを確かめる
   - 完了条件: `python -m unittest discover -s tests/local-llm-agent -p "test_live_ollama.py"` が成功する(サーバーが無い環境では全件が理由つきで飛ばされる)
   - _Requirements: 10.2_
 
-- [ ] 7.2 README を整え、全体の回帰を確かめる
+- [x] 7.2 README を整え、全体の回帰を確かめる
   - `agent-loop/llm/README.md` に役割・使い方(ボット・live-arena・ベンチマークのコマンド例)・既定値・リアルタイムモードでは応答が遅れると捨てられるため同期モードか遅い速さを勧める旨を書き、`agent-loop/README.md` と `tests/README.md` に行を足す。個人情報とローカルの絶対パスを含めない
   - 完了条件: `python -m unittest discover -s tests/local-llm-agent -p "test_*.py"`、`python -m unittest discover -s tests/live-arena -p "test_*.py"`、`python -m unittest discover -s tests/runner -p "test_*.py"`、`python -m unittest discover -s tests/game-battlecats -p "test_*.py"`、`python -m unittest discover -s tests/game-clash -p "test_*.py"`、`python -m unittest discover -s tests/agent-loop_mock -p "test_*.py"`、`python -m unittest discover -s tests/play-console -p "test_*.py"`、`python -m unittest discover -s tests/arena-interface -p "test_*.py"` がすべて成功する
   - _Requirements: 4.5, 10.3_

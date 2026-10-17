@@ -3,7 +3,7 @@
 - 階層: 子(ルート `AI_Bot_Arena` の配下)
 - フォルダ: `agent-loop/`
 - spec名: `ai-agent-improvement-loop`(`.kiro/specs/ai-agent-improvement-loop/`)
-- 子(孫): `agent-loop/mock/`
+- 子(孫): `agent-loop/mock/`、[`agent-loop/llm/`](llm/README.md)(ローカル LLM(Ollama)の LLM ボットとベンチマーク。spec `local-llm-agent`、テスト `tests/local-llm-agent/`)
 - 依存: `arena-interface`, `game-battlecats-mock`, `agent-loop-mock`, `runner`(AI生成コードの実行前にサンドボックスが必要)
 - 着手順(Wave): 4
 - テスト置き場: `tests/agent-loop/`(プロジェクトから独立。READMEを置く)
