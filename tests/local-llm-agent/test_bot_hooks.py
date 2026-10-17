@@ -132,7 +132,7 @@ class ActionResultTests(HookTestCase):
     def test_valid_result(self):
         bot = self.make_bot(player=0)
         bot.decide(obs_for("battlecats"))
-        bot.on_action_result(self.result(valid=True, reason=None))
+        bot.on_action_result(self.result(valid=True, reason="ok"))   # エンジンは有効でも reason="ok" を返す
         self.assertIs(bot.decisions[-1].engine_valid, True)
         self.assertIsNone(bot.decisions[-1].engine_reason)
         bot.decide(obs_for("battlecats"))

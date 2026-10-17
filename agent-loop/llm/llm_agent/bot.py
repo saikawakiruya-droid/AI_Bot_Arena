@@ -142,7 +142,7 @@ class LlmBot:
         reason = result.get("reason")
         rec = self.decisions[-1]
         rec.engine_valid = valid if isinstance(valid, bool) else None
-        rec.engine_reason = reason if isinstance(reason, str) else None
+        rec.engine_reason = reason if rec.engine_valid is False and isinstance(reason, str) else None
         self._last_valid = rec.engine_valid
         self._last_reason = rec.engine_reason
         self._push_events(result.get("events"))
