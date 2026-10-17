@@ -46,9 +46,17 @@ class BootstrapTests(unittest.TestCase):
 
 
 class PackageTests(unittest.TestCase):
-    def test_package_has_empty_public_names(self):
+    def test_package_public_names(self):
         import llm_agent
-        self.assertEqual(list(llm_agent.__all__), [])
+        from llm_agent.bot import DecisionRecord, LlmBot, LlmDecisionError
+        from llm_agent.ollama_client import OllamaClient, OllamaError
+        from llm_agent.settings import LlmConfigError, LlmSettings
+        expected = {"LlmBot": LlmBot, "LlmSettings": LlmSettings, "LlmConfigError": LlmConfigError,
+                    "LlmDecisionError": LlmDecisionError, "DecisionRecord": DecisionRecord,
+                    "OllamaClient": OllamaClient, "OllamaError": OllamaError}
+        self.assertEqual(sorted(llm_agent.__all__), sorted(expected))
+        for name, obj in expected.items():
+            self.assertIs(getattr(llm_agent, name), obj, name)
 
     def test_import_does_not_load_runner_or_engines(self):
         # 読み込みパスにエンジンと runner があっても、パッケージの読み込みだけでは読み込まれない

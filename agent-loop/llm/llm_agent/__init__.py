@@ -1,5 +1,10 @@
-"""ローカル LLM(Ollama)が試合中の判断をするボット。公開名は各部品の実装に合わせて足す。
+"""ローカル LLM(Ollama)が試合中の判断をするボット。
 
 このパッケージの読み込みでは runner とエンジンを読み込まない(ベンチマーク `bench` を除く)。
 """
-__all__ = []
+from .bot import DecisionRecord, LlmBot, LlmDecisionError
+from .ollama_client import OllamaClient, OllamaError
+from .settings import LlmConfigError, LlmSettings
+
+__all__ = ["LlmBot", "LlmSettings", "LlmConfigError", "LlmDecisionError", "DecisionRecord",
+           "OllamaClient", "OllamaError"]
