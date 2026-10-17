@@ -51,9 +51,11 @@ class PackageTests(unittest.TestCase):
         from llm_agent.bot import DecisionRecord, LlmBot, LlmDecisionError
         from llm_agent.ollama_client import OllamaClient, OllamaError
         from llm_agent.settings import LlmConfigError, LlmSettings
+        from llm_agent.stats import summarize_decisions
         expected = {"LlmBot": LlmBot, "LlmSettings": LlmSettings, "LlmConfigError": LlmConfigError,
                     "LlmDecisionError": LlmDecisionError, "DecisionRecord": DecisionRecord,
-                    "OllamaClient": OllamaClient, "OllamaError": OllamaError}
+                    "OllamaClient": OllamaClient, "OllamaError": OllamaError,
+                    "summarize_decisions": summarize_decisions}
         self.assertEqual(sorted(llm_agent.__all__), sorted(expected))
         for name, obj in expected.items():
             self.assertIs(getattr(llm_agent, name), obj, name)

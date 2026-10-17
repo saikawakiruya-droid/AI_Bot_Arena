@@ -5,6 +5,7 @@
 from .bot import DecisionRecord, LlmBot, LlmDecisionError
 from .ollama_client import OllamaClient, OllamaError
 from .settings import LlmConfigError, LlmSettings
+from .stats import summarize_decisions
 
 __all__ = ["LlmBot", "LlmSettings", "LlmConfigError", "LlmDecisionError", "DecisionRecord",
-           "OllamaClient", "OllamaError"]
+           "OllamaClient", "OllamaError", "summarize_decisions"]

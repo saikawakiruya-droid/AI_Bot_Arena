@@ -110,6 +110,11 @@ class LlmBot:
             return LlmBot(game, catalog, settings, player=seat, client=client)
         return make
 
+    def stats(self):
+        """これまでの判断の記録の集計(DecisionStats)。"""
+        from .stats import summarize_decisions   # 層の向き(bot → stats)を保つため、ここで読み込む
+        return summarize_decisions(self.decisions)
+
     # --- エンジンのフック ---
     def _push_events(self, events) -> None:
         limit = self.settings.recent_events
