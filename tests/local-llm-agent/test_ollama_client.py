@@ -265,10 +265,32 @@ class RawServer:
             with conn:
                 try:
                     conn.settimeout(5)
-                    self.hits.append(conn.recv(65536))
+                    self.hits.append(self._read_request(conn))
                     self.handler(conn, self._stop)
                 except OSError:
                     pass
+
+    @staticmethod
+    def _read_request(conn):
+        """要求を本文まで読み切る(読み残したまま閉じると相手に接続のリセットが届くため)。"""
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = conn.recv(65536)
+            if not chunk:
+                return data
+            data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        length = 0
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.strip().lower() == b"content-length":
+                length = int(value.strip())
+        while len(body) < length:
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            body += chunk
+        return head + b"\r\n\r\n" + body
 
     def stop(self):
         self._stop.set()
@@ -280,6 +302,19 @@ def redirect_to(location):
     def handle(conn, stop):
         conn.sendall(("HTTP/1.1 302 Found\r\nLocation: " + location +
                       "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").encode("ascii"))
+    return handle
+
+
+def trickle(total_s, pieces):
+    body = json.dumps({"message": {"content": '{"action": "wait"}'}, "done_reason": "stop"}).encode("utf-8")
+    def handle(conn, stop):
+        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+                     + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n")
+        step = max(1, len(body) // pieces)
+        for i in range(0, len(body), step):
+            if stop.wait(total_s / pieces):
+                return
+            conn.sendall(body[i:i + step])
     return handle
 
 
@@ -307,3 +342,28 @@ class RedirectTests(unittest.TestCase):
         server = self.start(redirect_to("http://example.com/api/tags"))
         with self.assertRaises(OllamaError):
             OllamaClient(server.base_url).list_models()
+
+
+class DeadlineTests(unittest.TestCase):
+    def start(self, handler):
+        server = RawServer(handler)
+        self.addCleanup(server.stop)
+        return server
+
+    def chat(self, client, timeout_s=5.0):
+        return client.chat("qwen3:4b", MESSAGES, SCHEMA, think=False, options=dict(OPTIONS),
+                           keep_alive="10m", timeout_s=timeout_s)
+
+    def test_slow_trickle_exceeds_overall_deadline(self):
+        # 1回ごとの待ちは 0.15 秒(期限 0.6 秒より短い)だが、全体では約 3 秒かかる
+        server = self.start(trickle(3.0, 20))
+        start = time.monotonic()
+        with self.assertRaises(OllamaError) as cm:
+            self.chat(OllamaClient(server.base_url), timeout_s=0.6)
+        self.assertEqual(cm.exception.kind, "timeout")
+        self.assertLess(time.monotonic() - start, 1.5)
+
+    def test_trickle_within_deadline_is_ok(self):
+        server = self.start(trickle(0.3, 5))
+        result = self.chat(OllamaClient(server.base_url), timeout_s=3.0)
+        self.assertEqual(result.content, '{"action": "wait"}')

@@ -1,7 +1,7 @@
 """Ollama の HTTP API(/api/chat・/api/tags・/api/version)への接続。
 
 - 接続先はこのPC(127.0.0.1 または localhost)の http だけ。それ以外は接続を始める前に ValueError。
-- 応答の本文は MAX_RESPONSE_BYTES までだけ読み、超えたら不正な応答。
+- 応答の本文は MAX_RESPONSE_BYTES までだけ読み、超えたら不正な応答。期限(timeout_s)は送信から受信完了までの全体にかかる。
 - 失敗は OllamaError(kind で種類、str(e) で日本語の理由)で知らせる。
 - 標準ライブラリ(urllib)だけを使い、環境変数のプロキシは使わない。
 - 転送(3xx の Location)には従わない(このPC以外への転送で loopback のみの規則を破らないため)。server_error にする。
@@ -100,7 +100,7 @@ class OllamaClient:
         start = time.monotonic()
         try:
             with _OPENER.open(req, timeout=timeout_s) as resp:
-                raw = resp.read(MAX_RESPONSE_BYTES + 1)
+                raw = self._read_body(resp, start + timeout_s)
         except urllib.error.HTTPError as e:
             raise self._http_error(e, path, model) from None
         except urllib.error.URLError as e:
@@ -124,6 +124,32 @@ class OllamaClient:
         if not isinstance(parsed, dict):
             raise OllamaError("bad_response", "ローカルLLMの応答が JSON のオブジェクトではありません")
         return parsed, wall_ms
+
+    @staticmethod
+    def _read_body(resp, deadline: float) -> bytes:
+        """本文を少しずつ読み、全体の期限(deadline、time.monotonic の値)を守る。
+
+        ソケットの期限は1回の受信ごとなので、少しずつ送り続けるサーバーでも全体で期限を超えないように、
+        受信のたびに残り時間をソケットの期限にし、期限を過ぎたら socket.timeout にする。
+        MAX_RESPONSE_BYTES + 1 バイトまでしか読まない(超えたかどうかは呼び出し側で判定する)。
+        """
+        sock = getattr(getattr(resp, "fp", None), "raw", None)
+        sock = getattr(sock, "_sock", None)
+        chunks, size = [], 0
+        while size <= MAX_RESPONSE_BYTES and not resp.isclosed():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise socket.timeout("応答の全体の期限を過ぎました")
+            if sock is not None and sock.fileno() != -1:
+                sock.settimeout(remaining)
+            chunk = resp.read1(min(65536, MAX_RESPONSE_BYTES + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        if time.monotonic() > deadline:
+            raise socket.timeout("応答の全体の期限を過ぎました")
+        return b"".join(chunks)
 
     def _timeout(self, timeout_s: float) -> OllamaError:
         return OllamaError("timeout", f"ローカルLLMの応答が期限({timeout_s} 秒)までに届きませんでした")
