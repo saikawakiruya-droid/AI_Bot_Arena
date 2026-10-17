@@ -3,13 +3,17 @@
 失敗(時間切れ・通信不能・サーバーのエラー・不正な応答)は判断の記録に残し、既定では待機を返す
 (on_failure="raise" なら記録してから LlmDecisionError を出す)。行動の有効・無効は判定しない(要件 2.7)。
 1回の判断ごとに独立した問い合わせを送り、以前の応答文は次の問い合わせに含めない(要件 1.7)。
+エンジンのフック(on_events・on_action_result)があれば直近の出来事と前回の行動の結果に使い、
+無くても判断を続ける(要件 6.2)。状態はボット1体の中だけ(試合ごとに新しいボットを作る)。
 runner とエンジンは読み込まない。
 """
+import collections
 import dataclasses
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
+from .digest import digest_event
 from .ollama_client import OllamaClient, OllamaError
 from .prompts import PromptContext, build_messages, build_system, build_user
 from .schemas import ACTION_FIELDS, action_schema, extract_reason, parse_action
@@ -68,7 +72,7 @@ def _failure_detail(error: OllamaError, settings: LlmSettings) -> str:
 
 
 class LlmBot:
-    """観測を受けて行動を返すボット(decide)。エンジンのフック on_events・on_action_result は 3.2 で足す。"""
+    """観測を受けて行動を返すボット(decide)。任意のフック on_events・on_action_result に対応する。"""
 
     def __init__(self, game: str, catalog: dict, settings: LlmSettings, *, player: Optional[int] = None,
                  client: Optional[OllamaClient] = None, on_failure: str = "wait",
@@ -90,6 +94,53 @@ class LlmBot:
         self._schema = action_schema(game, settings.with_reason)
         self._system: Optional[str] = None
         self._system_player: Optional[int] = None
+        # 直近の出来事: 新しいものから recent_events 件までの生のイベント(要約は判断時に自陣から見て作る)
+        self._events = collections.deque(maxlen=settings.recent_events)
+        self._unseen = 0           # _events の末尾のうち、まだ問い合わせに出していない件数
+        self._omitted = 0          # 問い合わせに出す前にあふれた件数(次の問い合わせで示して 0 に戻す)
+        self._last_action: Optional[dict] = None
+        self._last_valid: Optional[bool] = None
+        self._last_reason: Optional[str] = None
+
+    @staticmethod
+    def factory(game: str, catalog: dict, settings: LlmSettings,
+                client: Optional[OllamaClient] = None) -> Callable[[int, int], "LlmBot"]:
+        """runner の実行時登録用: (シード, 陣営) から試合ごとに新しいボットを作る関数を返す。"""
+        def make(seed: int, seat: int) -> "LlmBot":
+            return LlmBot(game, catalog, settings, player=seat, client=client)
+        return make
+
+    # --- エンジンのフック ---
+    def _push_events(self, events) -> None:
+        limit = self.settings.recent_events
+        if limit == 0 or not events:
+            return
+        for ev in events:
+            if not isinstance(ev, dict) or digest_event(ev, self.game, 0) is None:   # match_end などは要約しない
+                continue
+            if len(self._events) == limit and self._unseen == limit:
+                self._omitted += 1        # 一度も見せずに押し出される
+            self._events.append(ev)
+            self._unseen = min(self._unseen + 1, limit)
+
+    def on_events(self, events: list) -> None:
+        """前回の通知以降のイベント。直近の出来事として新しいものから設定の件数まで溜める(要件 1.6)。"""
+        self._push_events(events)
+
+    def on_action_result(self, result: dict) -> None:
+        """自陣の行動結果だけを、直前の判断の記録と次の問い合わせの「前回の結果」に書き足す(要件 1.5, 5.3)。"""
+        if not isinstance(result, dict) or self.player is None or result.get("player") != self.player:
+            return
+        if not self.decisions:
+            return
+        valid = result.get("valid")
+        reason = result.get("reason")
+        rec = self.decisions[-1]
+        rec.engine_valid = valid if isinstance(valid, bool) else None
+        rec.engine_reason = reason if isinstance(reason, str) else None
+        self._last_valid = rec.engine_valid
+        self._last_reason = rec.engine_reason
+        self._push_events(result.get("events"))
 
     # --- 判断 ---
     def _system_for(self, player: int) -> str:
@@ -98,15 +149,21 @@ class LlmBot:
             self._system_player = player
         return self._system
 
-    def _context(self) -> PromptContext:
-        return PromptContext(max_ticks=self.catalog.get("max_ticks") if isinstance(self.catalog, dict) else None)
+    def _context(self, player: int) -> PromptContext:
+        recent = tuple(digest_event(ev, self.game, player) for ev in self._events)
+        ctx = PromptContext(recent=recent, omitted=self._omitted, last_action=self._last_action,
+                            last_valid=self._last_valid, last_reason=self._last_reason,
+                            max_ticks=self.catalog.get("max_ticks") if isinstance(self.catalog, dict) else None)
+        self._unseen = 0
+        self._omitted = 0
+        return ctx
 
     def decide(self, observation: dict) -> dict:
         start = time.monotonic()
         player = observation.get("player", self.player if self.player is not None else 0)
         if self.player is None:
             self.player = player
-        messages = build_messages(self._system_for(player), build_user(self.game, observation, self._context()))
+        messages = build_messages(self._system_for(player), build_user(self.game, observation, self._context(player)))
         rec = DecisionRecord(tick=observation.get("tick", 0), outcome="ok", action=dict(WAIT), waited=True,
                              latency_ms=0, prompt_chars=sum(len(m["content"]) for m in messages))
         s = self.settings
@@ -129,17 +186,22 @@ class LlmBot:
             return self._fail(rec, start, "malformed", f"ローカルLLMの応答が行動の形ではありません: {problem}")
         rec.action = action
         rec.waited = action["action"] == "wait"
+        return self._finish(rec, start)
+
+    def _finish(self, rec: DecisionRecord, start: float) -> dict:
         rec.latency_ms = int((time.monotonic() - start) * 1000)
         self.decisions.append(rec)
-        return dict(action)
+        self._last_action = dict(rec.action)
+        self._last_valid = None
+        self._last_reason = None
+        return dict(rec.action)
 
     def _fail(self, rec: DecisionRecord, start: float, outcome: str, detail: str) -> dict:
         rec.outcome = outcome
         rec.detail = detail[:DETAIL_MAX]
         rec.action = dict(WAIT)
         rec.waited = True
-        rec.latency_ms = int((time.monotonic() - start) * 1000)
-        self.decisions.append(rec)
+        action = self._finish(rec, start)
         if self.on_failure == "raise":
             raise LlmDecisionError(rec.detail, rec)
-        return dict(WAIT)
+        return action
