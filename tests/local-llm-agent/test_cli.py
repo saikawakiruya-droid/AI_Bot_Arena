@@ -184,6 +184,31 @@ class RunExitTests(MainTestCase):
         self.assertNotIn("Traceback", err)
 
 
+class LoadFailureExitTests(MainTestCase):
+    def test_later_model_load_failure_saves_partial_and_exits_3(self):
+        with FakeOllama(models=("m1", "m2"), default=reply('{"action": "wait"}')) as server:
+            real = bench_run.warm_up
+
+            def fake(model, cfg, client, scenario=None):
+                if model == "m2":
+                    raise bench_run.OllamaError("timeout", "ローカルLLMの応答が期限(300.0 秒)までに届きませんでした")
+                return real(model, cfg, client, scenario)
+
+            with mock.patch.object(bench_run, "warm_up", side_effect=fake):
+                code, out, err = self.run_main(["--models", "m1,m2", "--scenarios", "short", "--seeds", "1",
+                                                "--max-ticks", "6", "--ollama-url", server.base_url,
+                                                "--out", str(self.out)])
+        self.assertEqual(code, 3)
+        self.assertEqual(len(self.saved()), 3)
+        data = json.loads(next(self.out.glob("*.json")).read_text(encoding="utf-8"))
+        self.assertTrue(data["partial"])
+        self.assertIn("m2", data["load_failures"])
+        self.assertEqual(len(data["matches"]), 2)
+        self.assertIn("m2", err)
+        self.assertIn("読み込み", err)
+        self.assertNotIn("Traceback", err)
+
+
 class LauncherTests(unittest.TestCase):
     def run_script(self, *args):
         env = dict(os.environ, PYTHONIOENCODING="utf-8")

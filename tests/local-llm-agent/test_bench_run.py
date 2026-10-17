@@ -118,12 +118,49 @@ class WarmupTests(RunTestCase):
         settings = LlmSettings(model="m1", think=True, timeout_s=2.0, base_url=self.server.base_url)
         self.server.push(reply(status=400, error='"m1" does not support thinking'))
         with self.assertRaises(OllamaError) as cm:
-            run_benchmark(self.cfg(models=("m1",), settings=settings), self.client)
+            warm_up("m1", self.cfg(models=("m1",), settings=settings), self.client)
         msg = str(cm.exception)
         self.assertIn("思考", msg)
         self.assertIn("--think", msg)
         self.assertIn("does not support thinking", msg)
         self.assertEqual(len(self.server.chat_bodies()), 1)
+
+
+class LoadFailureTests(RunTestCase):
+    """読み込みに失敗したモデルは試合を飛ばして記録し、残りのモデルを続ける。"""
+
+    def test_failed_model_is_skipped_and_others_continue(self):
+        real = bench_run.warm_up
+
+        def fake(model, cfg, client, scenario=None):
+            if model == "m1":
+                raise OllamaError("timeout", "ローカルLLMの応答が期限(300.0 秒)までに届きませんでした")
+            return real(model, cfg, client, scenario)
+
+        with mock.patch.object(bench_run, "warm_up", side_effect=fake):
+            result = run_benchmark(self.cfg(), self.client)
+        self.assertEqual(result.status, "completed")
+        self.assertEqual(set(result.load_failures), {"m1"})
+        self.assertIn("期限", result.load_failures["m1"])
+        self.assertEqual([o.planned.model for o in result.outcomes], ["m2", "m2"])
+        self.assertEqual(set(result.warmup), {"m2"})
+
+    def test_later_model_failure_keeps_earlier_results(self):
+        settings = LlmSettings(model="m1", think=True, timeout_s=2.0, base_url=self.server.base_url)
+        real = bench_run.warm_up
+
+        def fake(model, cfg, client, scenario=None):
+            if model == "m2":
+                self.server.push(reply(status=400, error='"m2" does not support thinking'))
+            return real(model, cfg, client, scenario)
+
+        with mock.patch.object(bench_run, "warm_up", side_effect=fake):
+            result = run_benchmark(self.cfg(settings=settings), self.client)
+        self.assertEqual([o.planned.model for o in result.outcomes], ["m1", "m1"])
+        self.assertIn("--think", result.load_failures["m2"])
+
+    def test_no_failures_is_empty(self):
+        self.assertEqual(run_benchmark(self.cfg(models=("m1",)), self.client).load_failures, {})
 
 
 class MatchTests(RunTestCase):

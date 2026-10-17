@@ -6,6 +6,8 @@
 - 各試合の前に経過時間を確かめ、上限を超えていれば残りを始めず status="truncated"。
 - 利用者の中断(KeyboardInterrupt)はそれまでの結果を status="interrupted" で返す。
 - エンジンの例外の試合は llm_result="error" として残し、次の試合を続ける。
+- 事前の確認の後でモデルの読み込み(warm_up)に失敗したら、そのモデルの試合を飛ばして load_failures に
+  理由(日本語)を残し、残りのモデルを続ける。結果は「一部のみ」として保存され、CLI は終了コード 3 で終わる。
 """
 import dataclasses
 import time
@@ -45,6 +47,7 @@ class BenchResult:
     started_at: str                    # ISO 8601
     finished_at: str
     warmup: dict                       # モデル → {"wall_ms", "load_ms"}(集計に含めない)
+    load_failures: dict = field(default_factory=dict)   # 読み込みに失敗したモデル → 理由(日本語)
 
 
 def _now_iso() -> str:
@@ -115,13 +118,17 @@ def run_match(pm: PlannedMatch, cfg: BenchConfig, client: OllamaClient) -> Match
 
 def run_benchmark(cfg: BenchConfig, client: OllamaClient, *, clock: Callable[[], float] = time.monotonic,
                   on_progress: Optional[Callable[[MatchOutcome, int, int], None]] = None) -> BenchResult:
-    """計画の順に試合を行う。事前の確認・読み込みの失敗は OllamaError として出す(試合の結果は返さない)。"""
+    """計画の順に試合を行う。事前の確認の失敗は OllamaError として出す(試合は始めない)。
+
+    読み込みの失敗はそのモデルの試合を飛ばし、load_failures に残して残りのモデルを続ける。
+    """
     planned = plan_matches(cfg)
     started_at = _now_iso()
     start = clock()
     server_version = preflight(cfg, client)
     outcomes: list = []
     warmup: dict = {}
+    load_failures: dict = {}
     status = "completed"
     current_model = None
     try:
@@ -130,15 +137,21 @@ def run_benchmark(cfg: BenchConfig, client: OllamaClient, *, clock: Callable[[],
                 status = "truncated"
                 break
             if pm.model != current_model:
-                warmup[pm.model] = warm_up(pm.model, cfg, client, pm.scenario)
                 current_model = pm.model
+                try:
+                    warmup[pm.model] = warm_up(pm.model, cfg, client, pm.scenario)
+                except OllamaError as e:
+                    load_failures[pm.model] = str(e)
+            if pm.model in load_failures:
+                continue
             outcome = run_match(pm, cfg, client)
             outcomes.append(outcome)
             if on_progress is not None:
                 on_progress(outcome, len(outcomes), len(planned))
     except KeyboardInterrupt:
         status = "interrupted"
-    return BenchResult(cfg, server_version, len(planned), outcomes, status, started_at, _now_iso(), warmup)
+    return BenchResult(cfg, server_version, len(planned), outcomes, status, started_at, _now_iso(), warmup,
+                       load_failures)
 
 
 __all__ = ["MatchOutcome", "BenchResult", "llm_result_of", "preflight", "warm_up",

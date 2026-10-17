@@ -9,7 +9,8 @@ import helpers  # noqa: F401  読み込みパスの設定
 
 from arena_runner.metrics import wilson
 from llm_agent.bench.plan import BenchConfig, PlannedMatch
-from llm_agent.bench.report import ModelSummary, aggregate, output_paths, render_markdown, write_report
+from llm_agent.bench.report import (ModelSummary, aggregate, output_paths, render_markdown, report_dict,
+                                    write_report)
 from llm_agent.bench.run import BenchResult, MatchOutcome
 from llm_agent.bot import DecisionRecord
 from llm_agent.settings import LlmSettings
@@ -180,6 +181,20 @@ class ContentTests(unittest.TestCase):
             self.assertIn(word, md)
             self.assertIn("5", md)
             self.assertIn("8", md)
+
+    def test_partial_when_a_model_failed_to_load(self):
+        r = make_result()
+        self.assertFalse(report_dict(r, aggregate(r))["partial"])
+        self.assertEqual(report_dict(r, aggregate(r))["load_failures"], {})
+        r.load_failures = {"m2": "モデル m2 は思考モードの指定に対応していない可能性があります"}
+        data = report_dict(r, aggregate(r))
+        self.assertTrue(data["partial"])
+        self.assertEqual(data["load_failures"], r.load_failures)
+        md = render_markdown(r, aggregate(r))
+        self.assertIn("一部のみ", md)
+        self.assertIn("読み込みに失敗", md)
+        self.assertIn("m2", md)
+        self.assertIn("思考モード", md)
 
     def test_jsonl_one_decision_per_line(self):
         lines = self.paths[2].read_text(encoding="utf-8").splitlines()

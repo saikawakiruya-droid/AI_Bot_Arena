@@ -1,6 +1,7 @@
 """ベンチマークのコマンド: 引数の解釈 → 計画の表示 → 事前の確認 → 実行(各試合の後に進み具合を1行)→ 保存。
 
-終了コード: 0 完了・打ち切り(保存済み)/ 2 指定の誤り / 3 サーバー・モデルが使えない(事前の確認・読み込みの失敗)/
+終了コード: 0 完了・打ち切り(保存済み)/ 2 指定の誤り / 3 サーバー・モデルが使えない(事前の確認の失敗は保存なし。
+途中のモデルの読み込みの失敗は、そのモデルを飛ばして残りを続け、「一部のみ」として保存してから 3)/
 130 中断(保存してから)。エラーは日本語で出し、トレースバックを出さない。
 
 使い方: python agent-loop/llm/benchmark.py --models qwen3:4b[,別のモデル] [options]
@@ -158,4 +159,9 @@ def main(argv: Optional[list] = None, *, stdout=None, stderr=None,
     say(f"状態: {STATUS_JA.get(result.status, result.status)}({len(result.outcomes)}/{result.planned} 試合)")
     for p in paths:
         say(f"保存: {_shown(p)}")
-    return EXIT_INTERRUPTED if result.status == "interrupted" else EXIT_OK
+    for model, why in result.load_failures.items():
+        print(f"エラー: モデル {model} の読み込みに失敗したため、その試合を飛ばしました(結果は一部のみ): {why}",
+              file=stderr)
+    if result.status == "interrupted":
+        return EXIT_INTERRUPTED
+    return EXIT_UNAVAILABLE if result.load_failures else EXIT_OK

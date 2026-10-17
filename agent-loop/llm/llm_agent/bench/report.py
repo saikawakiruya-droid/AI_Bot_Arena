@@ -106,7 +106,9 @@ def _match_dict(o) -> dict:
 
 
 def report_dict(result, summary: dict) -> dict:
-    return {"format": FORMAT, "status": result.status, "started_at": result.started_at,
+    failures = dict(result.load_failures)
+    return {"format": FORMAT, "status": result.status, "partial": bool(failures), "load_failures": failures,
+            "started_at": result.started_at,
             "finished_at": result.finished_at, "server_version": result.server_version,
             "config": _config_dict(result.config), "planned": result.planned, "warmup": result.warmup,
             "matches": [_match_dict(o) for o in result.outcomes], "summary": _summary_dict(summary)}
@@ -169,6 +171,8 @@ def render_markdown(result, summary: dict) -> str:
                      f"{len(result.outcomes)} 試合で止めました")
     elif result.status == "interrupted":
         notes.append(f"- 中断: 利用者の中断により、計画 {result.planned} 試合のうち {len(result.outcomes)} 試合で止めました")
+    for model, why in result.load_failures.items():
+        notes.append(f"- 一部のみ: モデル {model} の読み込みに失敗したため、その試合を行いませんでした(理由: {why})")
     for o in result.outcomes:
         if o.llm_result == "error":
             pm = o.planned
