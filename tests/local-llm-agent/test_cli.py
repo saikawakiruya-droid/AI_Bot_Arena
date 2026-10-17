@@ -146,6 +146,17 @@ class RunExitTests(MainTestCase):
     def load_json(self):
         return json.loads(next(self.out.glob("*.json")).read_text(encoding="utf-8"))
 
+    def test_unwritable_out_exit_4_in_japanese_without_traceback(self):
+        blocker = pathlib.Path(self.tmp.name) / "not_a_folder"
+        blocker.write_text("x", encoding="utf-8")            # 同名のファイルがあるとフォルダを作れない
+        argv = [a if a != str(self.out) else str(blocker / "results") for a in self.argv]
+        code, out, err = self.run_main(argv)
+        self.assertEqual(code, cli.EXIT_SAVE_FAILED)
+        self.assertEqual(code, 4)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("保存できません", err)
+        self.assertIn("--out", err)
+
     def test_completed_exit_0_saves_three_files(self):
         code, out, err = self.run_main(self.argv)
         self.assertEqual(code, 0, err)

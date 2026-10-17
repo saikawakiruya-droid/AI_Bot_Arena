@@ -2,7 +2,7 @@
 
 終了コード: 0 完了・打ち切り(保存済み)/ 2 指定の誤り / 3 サーバー・モデルが使えない(事前の確認の失敗は保存なし。
 途中のモデルの読み込みの失敗は、そのモデルを飛ばして残りを続け、「一部のみ」として保存してから 3)/
-130 中断(保存してから)。エラーは日本語で出し、トレースバックを出さない。
+4 保存の失敗(保存先に書けない。状態の表示はしてから)/ 130 中断(保存してから)。エラーは日本語で出し、トレースバックを出さない。
 
 使い方: python agent-loop/llm/benchmark.py --models qwen3:4b[,別のモデル] [options]
 """
@@ -19,7 +19,7 @@ from .bench.run import run_benchmark
 from .ollama_client import OllamaClient, OllamaError
 from .settings import DEFAULT_BASE_URL, LlmConfigError, LlmSettings
 
-EXIT_OK, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_INTERRUPTED = 0, 2, 3, 130
+EXIT_OK, EXIT_USAGE, EXIT_UNAVAILABLE, EXIT_SAVE_FAILED, EXIT_INTERRUPTED = 0, 2, 3, 4, 130
 DEFAULT_OUT = pathlib.Path(__file__).resolve().parents[1] / "results"
 DEFAULT_MAX_MINUTES = 120.0
 _THINK = {"on": True, "off": False, "default": None}
@@ -155,8 +155,13 @@ def main(argv: Optional[list] = None, *, stdout=None, stderr=None,
         print("中断しました(試合は始まっていません)", file=stderr)
         return EXIT_INTERRUPTED
 
-    paths = write_report(result, out_dir, now())
     say(f"状態: {STATUS_JA.get(result.status, result.status)}({len(result.outcomes)}/{result.planned} 試合)")
+    try:
+        paths = write_report(result, out_dir, now())
+    except OSError as e:
+        print(f"エラー: 結果を保存できません(保存先 {_shown(out_dir)}: {e.strerror or e})。"
+              "--out で書き込めるフォルダを指定してください", file=stderr)
+        return EXIT_SAVE_FAILED
     for p in paths:
         say(f"保存: {_shown(p)}")
     for model, why in result.load_failures.items():
