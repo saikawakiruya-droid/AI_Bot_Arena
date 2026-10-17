@@ -4,6 +4,7 @@
 - 応答の本文は MAX_RESPONSE_BYTES までだけ読み、超えたら不正な応答。
 - 失敗は OllamaError(kind で種類、str(e) で日本語の理由)で知らせる。
 - 標準ライブラリ(urllib)だけを使い、環境変数のプロキシは使わない。
+- 転送(3xx の Location)には従わない(このPC以外への転送で loopback のみの規則を破らないため)。server_error にする。
 """
 import http.client
 import json
@@ -21,7 +22,16 @@ SHORT_TIMEOUT_S = 5.0
 DETAIL_MAX = 200
 _NS_PER_MS = 1_000_000
 
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """転送に従わず、3xx をそのまま HTTPError にする。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
 
 class OllamaError(RuntimeError):
@@ -133,6 +143,12 @@ class OllamaClient:
         except (UnicodeDecodeError, ValueError):
             pass
         detail = detail[:DETAIL_MAX]
+        if 300 <= e.code < 400:
+            location = str((e.headers or {}).get("Location") or "")[:DETAIL_MAX]
+            return OllamaError("server_error",
+                               f"ローカルLLMのサーバーが別の場所への転送(状態 {e.code}、転送先 {location or '不明'})を"
+                               "返しました。転送には従いません。接続先を確かめてください",
+                               status=e.code, detail=location)
         if e.code == 404 and path == "/api/chat":
             return OllamaError("model_not_found",
                                f"モデル {model} がありません。ollama pull {model} で取得してください(詳細: {detail})",

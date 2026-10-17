@@ -237,3 +237,73 @@ class ReadyTests(ClientTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RawServer:
+    """1回の接続ごとに handler(conn) を呼ぶ最小のサーバー(転送・少しずつ送る応答の再現用)。"""
+
+    def __init__(self, handler):
+        import threading
+        self.sock = socket.socket()
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(5)
+        self.sock.settimeout(0.2)
+        self.port = self.sock.getsockname()[1]
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.handler = handler
+        self.hits = []
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                continue
+            with conn:
+                try:
+                    conn.settimeout(5)
+                    self.hits.append(conn.recv(65536))
+                    self.handler(conn, self._stop)
+                except OSError:
+                    pass
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(2)
+        self.sock.close()
+
+
+def redirect_to(location):
+    def handle(conn, stop):
+        conn.sendall(("HTTP/1.1 302 Found\r\nLocation: " + location +
+                      "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").encode("ascii"))
+    return handle
+
+
+class RedirectTests(unittest.TestCase):
+    def start(self, handler):
+        server = RawServer(handler)
+        self.addCleanup(server.stop)
+        return server
+
+    def chat(self, client, timeout_s=5.0):
+        return client.chat("qwen3:4b", MESSAGES, SCHEMA, think=False, options=dict(OPTIONS),
+                           keep_alive="10m", timeout_s=timeout_s)
+
+    def test_redirect_is_refused_without_following(self):
+        target = self.start(lambda conn, stop: None)
+        for location in ("http://example.com/api/chat", f"{target.base_url}/api/chat"):
+            with self.subTest(location=location):
+                server = self.start(redirect_to(location))
+                with self.assertRaises(OllamaError) as cm:
+                    self.chat(OllamaClient(server.base_url))
+                self.assertEqual(cm.exception.kind, "server_error")
+                self.assertIn("転送", str(cm.exception))
+                self.assertEqual(cm.exception.status, 302)
+        self.assertEqual(target.hits, [])
+        server = self.start(redirect_to("http://example.com/api/tags"))
+        with self.assertRaises(OllamaError):
+            OllamaClient(server.base_url).list_models()
