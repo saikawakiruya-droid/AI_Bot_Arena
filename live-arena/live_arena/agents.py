@@ -86,7 +86,8 @@ class AgentWorker:
 
 
 def make_agent(spec, game, scenario, player):
-    """設定のエージェントを作る。policy → AgentMock(方針)、http → HttpBot(url, timeout=timeout_s)。
+    """設定のエージェントを作る。policy → AgentMock(方針)、http → HttpBot(url, timeout=timeout_s)、
+    ollama → 試合のゲームとシナリオのカタログを使う LlmBot(失敗を LlmDecisionError で知らせる)。
 
     game は LiveGame(spec 属性に play_console の GameSpec を持つ)か GameSpec そのもの。
     方針名が無ければ play_console と同じ日本語の ValueError。
@@ -96,4 +97,10 @@ def make_agent(spec, game, scenario, player):
     if spec.kind == "policy":
         game_spec = getattr(game, "spec", game)
         return AgentMock(game_spec.make_policy(spec.name, scenario, player))
-    raise ValueError(f"エージェントの種類「{spec.kind}」はありません。選べる値: policy, http")
+    if spec.kind == "ollama":
+        from llm_agent import LlmBot, LlmSettings   # 種類 ollama のときだけ読み込む
+        from llm_agent.settings import DEFAULT_BASE_URL
+        game_spec = getattr(game, "spec", game)
+        settings = LlmSettings(model=spec.model, timeout_s=spec.timeout_s, base_url=spec.url or DEFAULT_BASE_URL)
+        return LlmBot(game_spec.name, game_spec.catalog(scenario), settings, player=player, on_failure="raise")
+    raise ValueError(f"エージェントの種類「{spec.kind}」はありません。選べる値: policy, http, ollama")

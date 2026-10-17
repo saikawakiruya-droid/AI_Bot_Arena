@@ -18,6 +18,7 @@
 - `game-battlecats`(にゃんこ型の本物のエンジン `battlecats_engine` と既定のボット `battlecats_bots`。エンジンの選択で使う)
 - `game-clash`(クラクラ型の本物のエンジン `clash_engine` と既定のボット `clash_bots`。エンジンの選択で使う)
 - `agent-loop/mock`(ダミー方針・ダミーエージェント)
+- `agent-loop/llm`(ローカル LLM(Ollama)の LLM ボット `llm_agent`。エージェントの種類 `ollama` を選んだときだけ読み込む。接続先は 127.0.0.1 / localhost だけ)
 - `play-console` の公開部品(ゲーム定義、日本語のメッセージ、操作一覧と入力の解釈、文字の盤面)。play-console のコードは変更しない
 - 依存の向き: 契約 → エンジン → play-console → live-arena(逆向きの import はしない)
 
