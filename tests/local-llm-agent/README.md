@@ -19,7 +19,16 @@ python -m unittest discover -s tests/local-llm-agent -p "test_bootstrap.py"
 
 - 通常のテストは、テストの中でスレッドとして起動する**偽の Ollama サーバー**(`fake_ollama.py`)だけを使う。実際の LLM サーバー・モデル・ネットワークには依存しない
 - 実サーバーを使うテストは `test_live_ollama.py` だけ。`127.0.0.1:11434` の Ollama に接続できない、または対象のモデルが無いときは、理由を示して自動で飛ばされる
-  - 対象のモデルは環境変数 `LLM_AGENT_TEST_MODEL` で指定する。無ければ候補のモデルのうちサーバーにある最初のものを使う
+  - 対象のモデルは環境変数 `LLM_AGENT_TEST_MODEL` で指定する。無ければ候補のモデル(`qwen3.5:4b`・`qwen3.5:9b`・`gemma4:e4b` の順)のうちサーバーにある最初のものを使う
+  - 接続先は環境変数 `LLM_AGENT_TEST_BASE_URL` で変えられる(このPCの `http://127.0.0.1` か `http://localhost` のみ)
+  - 確かめる内容: にゃんこ型の観測1件で契約に適合する行動と計測値(生成トークン数・時間)が返る、`short` シナリオ(20 tick)の1試合が最後まで進む
+  - 所要時間の上限: 最初の判断はモデルの読み込みを含めて 300 秒、試合中の判断は1回 60 秒(超えたら試合では待機になる)
+  - 飛ばされた理由は `-v` をつけて実行すると表示される
+
+```bash
+# 実サーバーのテストだけ(モデルを指定する例)
+LLM_AGENT_TEST_MODEL=qwen3.5:4b python -m unittest discover -s tests/local-llm-agent -p "test_live_ollama.py" -v
+```
 
 ## ファイル
 
@@ -42,4 +51,3 @@ python -m unittest discover -s tests/local-llm-agent -p "test_bootstrap.py"
 | `test_live_arena.py` / `test_live_arena_page.py` | live-arena の種類「ローカル LLM」(設定・組み立て・試合・画面) |
 | `test_live_ollama.py` | 実サーバー(無ければ自動で飛ばす) |
 
-表のファイルは spec のタスクの進み具合に応じて順に足される。
