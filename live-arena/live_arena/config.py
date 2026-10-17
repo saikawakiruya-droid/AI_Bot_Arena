@@ -3,7 +3,7 @@
 名前(ゲーム・シナリオ・方針)の検証は play-console のゲーム定義に委ね、その日本語のエラー
 (選べる値の一覧つき)をそのまま使う。エンジン名(省略時はモック)は live_arena.games の登録表で確かめ、
 シナリオ・方針はそのエンジンのゲーム定義で確かめる。外部エージェントの URL は HttpBot と同じ規則
-(127.0.0.1 / localhost のみ)で確かめる。
+(127.0.0.1 / localhost のみ)で確かめる。種類 ollama(ローカル LLM)はモデル名・接続先(同じ規則)・期限を確かめる。
 """
 import dataclasses
 from dataclasses import dataclass, field
@@ -17,9 +17,12 @@ DecisionMode = Literal["sync", "realtime"]
 
 OPERATORS = ("agent", "human", "agent_approval")
 MODES = ("sync", "realtime")
-AGENT_KINDS = ("policy", "http")
+AGENT_KINDS = ("policy", "http", "ollama")
 ON_TIMEOUT = ("execute", "wait")
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost")
+OLLAMA_DEFAULT_TIMEOUT = 60.0      # 種類 ollama の応答の期限の既定(秒)
+OLLAMA_MAX_TIMEOUT = 600.0         # LLM ボットの判断1回の期限の上限(秒)
+MODEL_NAME_MAX = 200
 
 # 1秒あたりの tick 数。None は待ち時間を入れない「最速」(2.2)
 SPEEDS = {"0.5x": 2.5, "1x": 5.0, "2x": 10.0, "4x": 20.0, "max": None}
@@ -44,10 +47,11 @@ def tick_seconds(speed):
 
 @dataclass(frozen=True)
 class AgentSpec:
-    kind: Literal["policy", "http"]
+    kind: Literal["policy", "http", "ollama"]
     name: Optional[str] = None       # kind=policy: play_console の方針名
-    url: Optional[str] = None        # kind=http: loopback の /decide
+    url: Optional[str] = None        # kind=http: loopback の /decide / kind=ollama: loopback の接続先(None は既定)
     timeout_s: float = 10.0
+    model: Optional[str] = None      # kind=ollama: ローカル LLM のモデル名(他の種類では None)
 
 
 @dataclass(frozen=True)
@@ -98,19 +102,34 @@ def _dict(v, what):
     return v
 
 
-def _check_url(url):
+def _check_url(url, what="外部エージェントの URL", example="http://127.0.0.1:8765/decide"):
     if not isinstance(url, str) or not url:
-        raise ConfigError("外部エージェントの URL を指定してください(例: http://127.0.0.1:8765/decide)")
+        raise ConfigError(f"{what}を指定してください(例: {example})")
     try:
         parsed = urlparse(url)
         host = parsed.hostname
     except ValueError:
-        raise ConfigError(f"外部エージェントの URL「{url}」を解釈できません") from None
+        raise ConfigError(f"{what}「{url}」を解釈できません") from None
     if parsed.scheme != "http":
-        raise ConfigError(f"外部エージェントの URL「{url}」は http:// で始めてください")
+        raise ConfigError(f"{what}「{url}」は http:// で始めてください")
     if host not in LOOPBACK_HOSTS:
-        raise ConfigError(f"外部エージェントの URL「{url}」は使えません。"
+        raise ConfigError(f"{what}「{url}」は使えません。"
                           "自分のPC(127.0.0.1 / localhost)を指す URL だけを指定できます")
+
+
+def _parse_ollama(raw):
+    model = raw.get("model")
+    if not isinstance(model, str) or not (1 <= len(model.strip()) <= MODEL_NAME_MAX):
+        raise ConfigError(f"ローカルLLMのモデル名を指定してください(例: qwen3.5:4b)。"
+                          f"前後の空白を除いて1〜{MODEL_NAME_MAX}文字の文字列です")
+    url = raw.get("url")
+    if url is not None:
+        _check_url(url, "ローカルLLMの接続先", "http://127.0.0.1:11434")
+    timeout = raw.get("timeout_s", OLLAMA_DEFAULT_TIMEOUT)
+    if not _is_num(timeout) or timeout <= 0 or timeout > OLLAMA_MAX_TIMEOUT:
+        raise ConfigError(f"ローカルLLMの応答の期限「{timeout}」は 0 より大きく "
+                          f"{OLLAMA_MAX_TIMEOUT:g} 以下の秒数で指定してください")
+    return AgentSpec(kind="ollama", model=model.strip(), url=url, timeout_s=float(timeout))
 
 
 def _parse_agent(spec, raw):
@@ -118,6 +137,8 @@ def _parse_agent(spec, raw):
     kind = raw.get("kind", "policy")
     if kind not in AGENT_KINDS:
         raise _choices_error("エージェントの種類", kind, AGENT_KINDS)
+    if kind == "ollama":
+        return _parse_ollama(raw)
     timeout = raw.get("timeout_s", 10.0)
     if not _is_num(timeout) or timeout <= 0:
         raise ConfigError(f"エージェントの応答の期限「{timeout}」は正の秒数で指定してください")
