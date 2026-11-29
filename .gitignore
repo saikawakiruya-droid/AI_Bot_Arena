@@ -8,3 +8,9 @@ __pycache__/
 api.txt
 # v0.1 取り込み時のログは生成物
 game-battlecats/v0_1_import/AI_Bot_Arena_v0_1/logs/
+
+# 調査・会話ログ(公開しない)
+docs/conversation_log/
+docs/research/
+docs/references/
+docs/phase_analysis.md
