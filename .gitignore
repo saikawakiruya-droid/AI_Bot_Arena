@@ -12,3 +12,9 @@ game-battlecats/v0_1_import/AI_Bot_Arena_v0_1/logs/
 runner/data/
 # local-llm-agent のベンチマークの既定の保存先(生成物)
 agent-loop/llm/results/
+
+# 調査・会話ログ(公開しない)
+docs/conversation_log/
+docs/research/
+docs/references/
+docs/phase_analysis.md
